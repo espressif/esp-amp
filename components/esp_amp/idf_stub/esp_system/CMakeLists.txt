@@ -2,6 +2,12 @@ set(srcs
     "syscalls.c"
 )
 
+if(CONFIG_LIBC_PICOLIBC)
+    # The non-OS libc component is header-only. Keep errno in the child's TLS
+    # and provide the accessor selected by IDF's Picolibc toolchain flags.
+    list(APPEND srcs "${IDF_PATH}/components/esp_libc/src/picolibc/errno.c")
+endif()
+
 if(CONFIG_ESP_AMP_SUBCORE_USE_ARITH64)
     list(APPEND srcs "arith64.c")
 endif()

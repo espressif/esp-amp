@@ -37,12 +37,7 @@ if(IDF_TARGET STREQUAL "esp32p4")
     target_linker_script(${COMPONENT_LIB} INTERFACE "${rom_dir}/${IDF_TARGET}.rom.${rom_revision}ld")
 
     rom_linker_script("api")
-    if(NOT CONFIG_LIBC_PICOLIBC)
-        rom_linker_script("${rom_revision}newlib")
-    endif()
-    if(CONFIG_COMPILER_FLOAT_LIB_FROM_GCCLIB)
-        rom_linker_script("${rom_revision}libgcc")
-    else()
-        rom_linker_script("${rom_revision}rvfp")
-    endif()
+    # ROM libc and compiler helpers can call the maincore's shared syscall table,
+    # including abort from checked arithmetic. Use the toolchain implementations
+    # so the subcore owns its runtime state and error handling.
 endif()
