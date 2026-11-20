@@ -19,8 +19,18 @@
 
 #if CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE
 #include "ulp_lp_core_print.h"
+#if CONFIG_ULP_HP_UART_CONSOLE_PRINT && !CONFIG_ESP_CONSOLE_NONE
+#include "hal/uart_ll.h"
+#endif
 #else
-#include "esp_amp_rom_compat.h"
+#if !CONFIG_ESP_CONSOLE_NONE
+#if !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "hal/uart_ll.h"
+#endif
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
+#include "hal/usb_serial_jtag_ll.h"
+#endif
+#endif
 #endif /* CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE */
 
 #define is_digit(c) ((c >= '0') && (c <= '9'))
@@ -252,12 +262,70 @@ invalid_format:
     return -1;
 }
 
+#if !CONFIG_ESP_CONSOLE_NONE && (CONFIG_ESP_AMP_SUBCORE_TYPE_HP_CORE || CONFIG_ULP_HP_UART_CONSOLE_PRINT)
+#define DIRECT_OUTPUT_TIMEOUT_MS 10
+
+#if CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE || (!CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
+static void hp_uart_putchar(char c)
+{
+#if defined(CONFIG_ESP_CONSOLE_UART_NUM) && CONFIG_ESP_CONSOLE_UART_NUM >= 0
+    uart_dev_t *uart = UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM);
+#else
+    uart_dev_t *uart = UART_LL_GET_HW(0); /* Standalone default. */
+#endif
+    uint32_t start = esp_amp_platform_get_time_ms();
+    while (uart_ll_get_txfifo_len(uart) == 0) {
+        if ((uint32_t)esp_amp_platform_get_time_ms() - start >= DIRECT_OUTPUT_TIMEOUT_MS) {
+            return;
+        }
+    }
+    uart_ll_write_txfifo(uart, (const uint8_t *)&c, 1);
+}
+#endif
+
+#if CONFIG_ESP_AMP_SUBCORE_TYPE_HP_CORE && (CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG)
+static void hp_usb_serial_jtag_putchar(char c)
+{
+    uint32_t start = esp_amp_platform_get_time_ms();
+    while (!usb_serial_jtag_ll_txfifo_writable()) {
+        if ((uint32_t)esp_amp_platform_get_time_ms() - start >= DIRECT_OUTPUT_TIMEOUT_MS) {
+            return;
+        }
+    }
+    usb_serial_jtag_ll_write_txfifo((const uint8_t *)&c, 1);
+    usb_serial_jtag_ll_txfifo_flush();
+}
+#endif
+
+#if CONFIG_ESP_AMP_SUBCORE_TYPE_HP_CORE
+static void hp_console_putchar(char c)
+{
+#if !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    hp_uart_putchar(c);
+#endif
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
+    hp_usb_serial_jtag_putchar(c);
+#endif
+}
+#endif
+#endif
+
 void subcore_uart_putchar(char c)
 {
-#if CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE
-    lp_core_print_char(c);
+#if CONFIG_ESP_CONSOLE_NONE
+    return;
+#elif CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE
+#if CONFIG_ULP_HP_UART_CONSOLE_PRINT
+    hp_uart_putchar(c);
 #else
-    esp_rom_output_putc(c);
+    lp_core_print_char(c);
+#endif
+#else
+    /* Maincore owns console setup. Direct diagnostics only touch TX FIFOs. */
+    if (c == '\n') {
+        hp_console_putchar('\r');
+    }
+    hp_console_putchar(c);
 #endif
 }
 
@@ -319,20 +387,10 @@ static void virtqueue_send_char(char c)
     }
 }
 #else
-#if CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE
-
-void __attribute__((alias("lp_subcore_send_char"))) subcore_putchar(char c);
-static void lp_subcore_send_char(char c)
+void subcore_putchar(char c)
 {
-    lp_core_print_char(c);
+    subcore_uart_putchar(c);
 }
-#else
-void __attribute__((alias("hp_subcore_send_char"))) subcore_putchar(char c);
-static void hp_subcore_send_char(char c)
-{
-    esp_rom_output_putc(c);
-}
-#endif /* CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE */
 #endif /* CONFIG_ESP_AMP_ROUTE_SUBCORE_PRINT */
 
 int esp_amp_subcore_printf(const char *format, ...)

@@ -120,7 +120,8 @@ idf_build_set_property(COMPILE_OPTIONS "-Wno-error=implicit-function-declaration
 ## set target specific flags
 if(IDF_TARGET STREQUAL "esp32c6" OR IDF_TARGET STREQUAL "esp32c5")
     idf_build_set_property(COMPILE_DEFINITIONS "IS_ULP_COCPU=1" APPEND)
-    idf_build_set_property(COMPILE_DEFINITIONS "CONFIG_ESP_CONSOLE_UART_NUM=0" APPEND)
+    idf_build_set_property(COMPILE_OPTIONS "-include" APPEND)
+    idf_build_set_property(COMPILE_OPTIONS "${_esp_amp_component_dir}/priv_include/esp_amp_lp_console_compat.h" APPEND)
 endif()
 
 if(IDF_TARGET STREQUAL "esp32p4")

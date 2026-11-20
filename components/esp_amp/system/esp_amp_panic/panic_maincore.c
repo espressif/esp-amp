@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -9,7 +9,6 @@
 #include "string.h"
 #include "stdio.h"
 #include "esp_log.h"
-#include "esp_amp_rom_compat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "heap_memory_layout.h"
@@ -45,19 +44,18 @@ __attribute__((weak, alias("esp_amp_subcore_panic_handler_default")));
 
 void esp_amp_subcore_panic_handler_default(void)
 {
+#if CONFIG_ESP_CONSOLE_NONE
+    return;
+#endif
     /* mute maincore log */
     vprintf_like_t orig_vprintf = esp_log_set_vprintf(mute_vprintf);
-    esp_rom_install_channel_putc(1, NULL);
 
-    /* flush output buffer */
-    esp_rom_output_flush_tx(CONFIG_ESP_CONSOLE_ROM_SERIAL_PORT_NUM);
-
-    /* print subcore panic */
+    /* The supplicant runs in task context and uses the configured IDF console. */
     subcore_panic_print();
+    fflush(stdout);
 
     /* re-enable maincore log */
     esp_log_set_vprintf(orig_vprintf);
-    esp_rom_install_uart_printf();
 }
 
 static IRAM_ATTR int subcore_panic_handler(void* arg)

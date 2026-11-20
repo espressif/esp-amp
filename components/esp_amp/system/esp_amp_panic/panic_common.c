@@ -13,7 +13,7 @@
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
 #if IS_MAIN_CORE
-#include "esp_amp_rom_compat.h"
+#include <stdio.h>
 #endif
 
 esp_amp_subcore_panic_dump_t *g_esp_amp_subcore_panic_dump = (esp_amp_subcore_panic_dump_t *)ESP_AMP_HP_SHARED_MEM_END;
@@ -63,8 +63,10 @@ static const char *reason[] = {
 
 static void subcore_panic_print_char(const char c)
 {
-#if IS_MAIN_CORE
-    esp_rom_output_tx_one_char(c);
+#if CONFIG_ESP_CONSOLE_NONE
+    return;
+#elif IS_MAIN_CORE
+    fputc(c, stdout);
 #else
     extern void subcore_uart_putchar(char c);
     subcore_uart_putchar(c);
