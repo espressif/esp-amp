@@ -136,6 +136,9 @@ void __attribute__((noreturn)) __assert_func(const char *file, int line, const c
     buff[sizeof(ASSERT_STR) - 1] = '0';
     buff[sizeof(ASSERT_STR)] = 'x';
     itohs((uint32_t)(__builtin_return_address(0) - INST_LEN), buff + sizeof(ASSERT_STR) + 1);
+
+    ESP_AMP_PM_SKIP_LIGHT_SLEEP_ENTER();
+
     memcpy(g_esp_amp_subcore_panic_dump->abort_details, buff, sizeof(buff));
     g_esp_amp_subcore_panic_dump->abort_details[sizeof(buff) - 1] = '\0';
 #else
