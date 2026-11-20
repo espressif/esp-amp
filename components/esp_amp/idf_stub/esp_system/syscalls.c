@@ -31,6 +31,12 @@ static char *heap_ptr = &_end;
 #if !CONFIG_LIBC_PICOLIBC
 #include <reent.h>
 
+/* NON_OS_BUILD omits crtbegin.o and IDF's cxx_guards.cpp. Match IDF's
+ * single-image DSO handle so C++ global destructors can register with libc.
+ * Picolibc provides its own handle; unreferenced Newlib storage is discarded.
+ */
+void *__dso_handle __attribute__((weak, visibility("hidden"))) = NULL;
+
 ESP_AMP_SYSCALL_ATTR struct _reent *__getreent(void)
 {
     return _GLOBAL_REENT;

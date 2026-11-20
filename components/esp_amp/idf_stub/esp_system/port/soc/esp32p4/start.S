@@ -29,9 +29,11 @@ _start:
 
 #if CONFIG_LIBC_PICOLIBC
     la      tp, __tls_base
-#endif
+#else
+    /* Newlib needs registration; Picolibc exit() walks fini_array itself. */
     la      a0, __libc_fini_array   # Register global termination functions
     call    atexit                  #  to be called upon exit
+#endif
     call    __libc_init_array       # Run global initialization functions
 
     /* Call main */
