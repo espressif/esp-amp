@@ -9,6 +9,13 @@ if(NOT DEFINED IDF_TARGET)
 endif()
 
 include("${IDF_PATH}/tools/cmake/version.cmake")
+if(IDF_VERSION_MAJOR LESS 6 AND DEFINED CMAKE_EXE_LINKER_FLAGS)
+    # Older AMP toolchains cached nano.specs here. Formatting is now selected
+    # after Kconfig, so remove only that legacy token on incremental builds.
+    string(REGEX REPLACE "(^|[ \t])--?specs=nano\\.specs([ \t]|$)" "\\1\\2"
+        CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}" CACHE STRING "Linker Base Flags" FORCE)
+endif()
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     set(esp_amp_libc esp_libc)
 else()

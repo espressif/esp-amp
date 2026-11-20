@@ -15,5 +15,5 @@ set(CMAKE_CXX_FLAGS "-march=rv32imafc_zicsr_zifencei_xesppie -mabi=ilp32f"
 set(CMAKE_ASM_FLAGS "-march=rv32imafc_zicsr_zifencei_xesppie -mabi=ilp32f"
     CACHE STRING "Asm Compiler Base Flags")
 
-set(CMAKE_EXE_LINKER_FLAGS "-nostartfiles -march=rv32imafc_zicsr_zifencei_xesppie -mabi=ilp32f --specs=nano.specs --specs=nosys.specs"
+set(CMAKE_EXE_LINKER_FLAGS "-nostartfiles -march=rv32imafc_zicsr_zifencei_xesppie -mabi=ilp32f --specs=nosys.specs"
     CACHE STRING "Linker Base Flags")

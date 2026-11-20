@@ -85,6 +85,32 @@ if(BOOTLOADER_BUILD)
         REQUIRES ${reqs}
     )
 
+    # Configure only the child build, after its Kconfig values are available.
+    if(CONFIG_LIBC_PICOLIBC)
+        if(CONFIG_ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT)
+            set(amp_libc_format PICOLIBC_DOUBLE_PRINTF_SCANF)
+        else()
+            set(amp_libc_format PICOLIBC_LONG_LONG_PRINTF_SCANF)
+        endif()
+        idf_build_set_property(COMPILE_DEFINITIONS "${amp_libc_format}" APPEND)
+        # Picolibc's GCC specs select the matching formatter at link time too.
+        idf_build_set_property(LINK_OPTIONS "-D${amp_libc_format}" APPEND)
+    else()
+        if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+            # The parent's nano setting must not override the child policy.
+            idf_toolchain_remove_flags(LINK_OPTIONS "--?specs=.*nano\\.specs")
+        endif()
+        if(NOT CONFIG_ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT)
+            if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+                # Keep IDF's nosys ordering for otherwise unsupported syscalls.
+                get_newlib_nano_specs_path(amp_nano_specs)
+                idf_build_set_property(LINK_OPTIONS "--specs=${amp_nano_specs}" APPEND)
+            else()
+                idf_build_set_property(LINK_OPTIONS "--specs=nano.specs" APPEND)
+            endif()
+        endif()
+    endif()
+
     if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND IDF_TARGET STREQUAL "esp32p4")
         # P4's non-OS PMU sources use MSPI LL headers, while IDF only declares
         # this hardware-support dependency for OS builds.

@@ -104,6 +104,21 @@ menu "ESP Asymmetric Multi-Processing(AMP) Framework"
     menu "ESP-AMP Subcore Toolchain Settings"
         depends on ESP_AMP_ENABLED
 
+        config ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT
+            bool "Enable floating-point libc buffer formatting"
+            default y if ESP_AMP_SUBCORE_TYPE_HP_CORE
+            default n
+            help
+                Enable floating-point conversions in the subcore's libc
+                sprintf/snprintf/vsnprintf family. Defaults to integer-only
+                formatting on LP subcores and floating-point formatting on HP
+                subcores. This does not change the maincore's libc settings or
+                AMP's limited diagnostic printf formatter.
+
+                Picolibc integer formatting retains long long support. Newlib
+                uses its existing nano variant for integer-only formatting and
+                its full variant when this option is enabled.
+
         config ESP_AMP_SUBCORE_ENABLE_HW_FPU
             bool "Enable and use hardware FPU for floating-point operations"
             depends on IDF_TARGET_ESP32P4
