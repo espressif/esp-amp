@@ -8,6 +8,7 @@ set(app_sources
     "test_event_main.c"
     "test_queue_main.c"
     "test_libc_main.c"
+    "test_cpu1_startup_main.c"
     "test_stdio_main.c"
     "test_panic_main.c"
 )
