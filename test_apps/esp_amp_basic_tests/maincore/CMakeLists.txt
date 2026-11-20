@@ -8,12 +8,14 @@ set(app_sources
     "test_event_main.c"
     "test_queue_main.c"
     "test_libc_main.c"
+    "test_stdio_main.c"
     "test_panic_main.c"
 )
 
 idf_component_register(
     SRCS ${app_sources}
-    REQUIRES esp_amp esp_timer test_utils unity
+    REQUIRES esp_amp esp_timer esp_pm test_utils unity
+    PRIV_INCLUDE_DIRS ".." "../subcore/test_libc/include"
     WHOLE_ARCHIVE
 )
 

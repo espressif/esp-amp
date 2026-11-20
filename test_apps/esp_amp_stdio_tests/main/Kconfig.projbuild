@@ -1,0 +1,5 @@
+menu "AMP stdio test control"
+    config AMP_TEST_USB_SERIAL_JTAG_CONTROL
+        bool "Use USB Serial/JTAG for the independent test control channel"
+        default n
+endmenu

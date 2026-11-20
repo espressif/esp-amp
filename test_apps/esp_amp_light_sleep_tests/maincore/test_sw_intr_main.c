@@ -7,7 +7,12 @@
 #include <stdio.h>
 
 #include "esp_amp_sys_info.h"
+#include "esp_idf_version.h"
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+#include "esp_rom_serial_output.h"
+#else
 #include "esp_rom_uart.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
