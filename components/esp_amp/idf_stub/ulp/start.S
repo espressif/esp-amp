@@ -1,3 +1,5 @@
+#include "sdkconfig.h"
+
 /*
  * SPDX-FileCopyrightText: 2023 Espressif Systems (Shanghai) CO LTD
  *
@@ -21,6 +23,9 @@ __start:
 	la sp, __stack_top
 
     la      a0, __libc_fini_array   # Register global termination functions
+#if CONFIG_LIBC_PICOLIBC
+    la      tp, __tls_base
+#endif
     call    __libc_init_array       # Run global initialization functions
 
 	call lp_core_startup

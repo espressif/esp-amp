@@ -29,6 +29,8 @@ typedef enum {
 
 #define AMP_LOG_LOCAL_LEVEL ( CONFIG_LOG_DEFAULT_LEVEL )
 
+#define ESP_LOG_ATTR_TAG(tag, str) static const char *tag __attribute__((unused)) = str
+
 #if CONFIG_LOG_COLORS
 #define LOG_COLOR_BLACK   "30"
 #define LOG_COLOR_RED     "31"

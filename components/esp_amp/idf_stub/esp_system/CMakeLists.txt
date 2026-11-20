@@ -21,10 +21,16 @@ if(IDF_TARGET STREQUAL "esp32p4")
     )
 endif()
 
+set(esp_amp_linker_fragments "app.lf")
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE AND CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE)
+    list(APPEND esp_amp_linker_fragments "lp_idf6.lf")
+endif()
+
 idf_component_register(
     SRCS ${srcs}
+    PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../priv_include"
     REQUIRES hal riscv esp_rom
-    LDFRAGMENTS "app.lf"
+    LDFRAGMENTS ${esp_amp_linker_fragments}
 )
 
 include(${CMAKE_CURRENT_LIST_DIR}/ld/ld.cmake)

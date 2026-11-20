@@ -56,7 +56,7 @@ file(WRITE "${TARGET}" "${TEXT}")
 ]=])
 
 # Define a reusable function to handle the preprocessing.
-function(preprocess_linker_file script_in_path name_out out_path)
+function(esp_amp_preprocess_linker_file script_in_path name_out out_path)
     set(script_out "${CMAKE_CURRENT_BINARY_DIR}/ld/${name_out}")
     set(${out_path} ${script_out} PARENT_SCOPE)
 
@@ -73,6 +73,8 @@ function(preprocess_linker_file script_in_path name_out out_path)
                 -P "${linker_script_generator}"
             MAIN_DEPENDENCY ${script_in_path}
             DEPENDS ${sdkconfig_header}
+                "${ESP_AMP_PATH}/components/esp_amp/idf_stub/esp_system/ld/tls.ld.in"
+                "${ESP_AMP_PATH}/components/esp_amp/priv_include/esp_amp_mem_priv.h"
             COMMENT "Generating ${name_out} for ${COMPONENT_NAME}..."
             VERBATIM)
 
@@ -83,7 +85,7 @@ function(preprocess_linker_file script_in_path name_out out_path)
     add_dependencies(${COMPONENT_LIB} "ldgen_${COMPONENT_NAME}_${name_out}")
 endfunction()
 
-preprocess_linker_file(
+esp_amp_preprocess_linker_file(
     "${ESP_AMP_PATH}/components/esp_amp/idf_stub\
 /esp_system/ld/${target}/memory.ld.in"
     "memory.ld"
@@ -91,7 +93,7 @@ preprocess_linker_file(
 )
 target_linker_script(${COMPONENT_LIB} INTERFACE "${memory_ld_script}")
 
-preprocess_linker_file(
+esp_amp_preprocess_linker_file(
     "${ESP_AMP_PATH}/components/esp_amp/idf_stub\
 /esp_system/ld/${target}/sections.ld.in"
     "sections.ld.in"

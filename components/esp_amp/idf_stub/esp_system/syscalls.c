@@ -13,10 +13,12 @@ extern char __heap_end;
 static char *heap_ptr = &_end;
 #endif
 
+#if !CONFIG_LIBC_PICOLIBC
 struct _reent *__getreent(void)
 {
     return _GLOBAL_REENT;
 }
+#endif
 
 void _fstat_r(void) {}
 

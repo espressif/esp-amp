@@ -11,7 +11,7 @@
 #include "esp_cpu.h"
 #include "rom/ets_sys.h"
 #include "esp_rom_sys.h"
-#include "esp_rom_uart.h"
+#include "esp_amp_rom_compat.h"
 #include "hal/interrupt_clic_ll.h"
 #include "hal/crosscore_int_ll.h"
 

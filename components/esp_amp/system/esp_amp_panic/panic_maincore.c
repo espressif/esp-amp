@@ -9,7 +9,7 @@
 #include "string.h"
 #include "stdio.h"
 #include "esp_log.h"
-#include "esp_rom_uart.h"
+#include "esp_amp_rom_compat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "heap_memory_layout.h"

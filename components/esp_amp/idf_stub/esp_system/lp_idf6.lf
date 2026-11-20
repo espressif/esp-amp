@@ -1,0 +1,58 @@
+# Extend app.lf's existing rtc scheme for IDF 6's split HAL archives and libc.
+# This file is registered only for LP auto-light-sleep builds. Application
+# placement and HP access guards still follow docs/light_sleep.md.
+
+[mapping:amp_lp_esp_hal_uart]
+archive: libesp_hal_uart.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_esp_hal_i2c]
+archive: libesp_hal_i2c.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_esp_hal_rtc_timer]
+archive: libesp_hal_rtc_timer.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_esp_hal_clock]
+archive: libesp_hal_clock.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_esp_hal_gpio]
+archive: libesp_hal_gpio.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_esp_hal_pmu]
+archive: libesp_hal_pmu.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_esp_hal_timg]
+archive: libesp_hal_timg.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_esp_hal_systimer]
+archive: libesp_hal_systimer.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_esp_hal_wdt]
+archive: libesp_hal_wdt.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_c]
+archive: libc.a
+entries:
+    * (rtc)
+
+[mapping:amp_lp_m]
+archive: libm.a
+entries:
+    * (rtc)

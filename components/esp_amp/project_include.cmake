@@ -56,11 +56,13 @@ function(esp_amp_add_subcore_project subcore_app_name subcore_project_dir)
 
         if(NOT CMAKE_BUILD_EARLY_EXPANSION)
             # Verify whether the subcore partition has sufficient space to accommodate the subcore binary
-            partition_table_add_check_size_target(app_check_subcore_size
+            partition_table_add_check_size_target(${subcore_app_name}_check_size
                 DEPENDS ${subcore_app_name}
                 BINARY_PATH "${SUBCORE_BUILD_DIR}/${subcore_app_name}.bin"
                 PARTITION_TYPE ${partition_type} PARTITION_SUBTYPE ${partition_subtype})
-            add_dependencies(app app_check_subcore_size)
+            # IDF 6 creates `app` after component processing. The owning
+            # component exists here and makes the size check part of its build.
+            add_dependencies(${COMPONENT_LIB} ${subcore_app_name}_check_size)
 
             add_dependencies(${subcore_app_name} partition_table_bin)
             add_dependencies(flash ${subcore_app_name})

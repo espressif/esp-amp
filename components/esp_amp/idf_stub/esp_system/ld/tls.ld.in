@@ -1,0 +1,12 @@
+/* Picolibc uses TLS even in a single bare-metal execution context. Keep its
+ * initialized and zero-initialized variables in the image so the AMP loader
+ * initializes the complete TLS block. */
+#if CONFIG_LIBC_PICOLIBC
+  .tdata ALIGN(16) :
+  {
+    __tls_base = .;
+    *(.tdata .tdata.* .tbss .tbss.*)
+    BYTE(0);
+    . = ALIGN(16);
+  } > ESP_AMP_TLS_REGION
+#endif

@@ -13,7 +13,7 @@
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
 #if IS_MAIN_CORE
-#include "esp_rom_uart.h"
+#include "esp_amp_rom_compat.h"
 #endif
 
 esp_amp_subcore_panic_dump_t *g_esp_amp_subcore_panic_dump = (esp_amp_subcore_panic_dump_t *)ESP_AMP_HP_SHARED_MEM_END;

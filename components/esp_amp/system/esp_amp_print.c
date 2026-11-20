@@ -16,7 +16,7 @@
 #if CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE
 #include "ulp_lp_core_print.h"
 #else
-#include "esp_rom_uart.h"
+#include "esp_amp_rom_compat.h"
 #endif /* CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE */
 
 #define is_digit(c) ((c >= '0') && (c <= '9'))

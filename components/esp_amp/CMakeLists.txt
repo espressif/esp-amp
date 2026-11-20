@@ -62,6 +62,12 @@ if(BOOTLOADER_BUILD)
 
 
     list(APPEND reqs soc hal esp_app_format)
+    if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+        list(APPEND reqs esptool_py)
+        if(IDF_TARGET STREQUAL "esp32p4")
+            list(APPEND reqs esp_hal_mspi)
+        endif()
+    endif()
 
     if(IDF_TARGET STREQUAL "esp32c6" OR IDF_TARGET STREQUAL "esp32c5")
         list(APPEND reqs ulp esp_pm)
@@ -74,6 +80,19 @@ if(BOOTLOADER_BUILD)
         PRIV_INCLUDE_DIRS ${priv_includes}
         REQUIRES ${reqs}
     )
+
+    if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND IDF_TARGET STREQUAL "esp32p4")
+        # P4's non-OS PMU sources use MSPI LL headers, while IDF only declares
+        # this hardware-support dependency for OS builds.
+        idf_component_get_property(amp_hw_support esp_hw_support COMPONENT_LIB)
+        idf_component_get_property(amp_mspi esp_hal_mspi COMPONENT_LIB)
+        target_link_libraries(${amp_hw_support} PRIVATE ${amp_mspi})
+    endif()
+
+    if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND CONFIG_APP_BUILD_GENERATE_BINARIES)
+        idf_build_get_property(project_name PROJECT_NAME)
+        __idf_build_binary("${project_name}.bin" "gen_subcore_binary")
+    endif()
 
     # lto
     if(CONFIG_ESP_AMP_SUBCORE_LTO_ENABLE)
