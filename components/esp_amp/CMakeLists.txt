@@ -85,6 +85,13 @@ if(BOOTLOADER_BUILD)
         REQUIRES ${reqs}
     )
 
+    if(CONFIG_COMPILER_HIDE_PATHS_MACROS)
+        # The component is outside the child project, so IDF's project-prefix
+        # map does not cover its assertion strings. Keep debug paths intact.
+        target_compile_options(${COMPONENT_LIB} PRIVATE
+            "-fmacro-prefix-map=${CMAKE_CURRENT_LIST_DIR}=esp_amp")
+    endif()
+
     # Configure only the child build, after its Kconfig values are available.
     if(CONFIG_LIBC_PICOLIBC)
         if(CONFIG_ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT)

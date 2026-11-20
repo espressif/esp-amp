@@ -68,6 +68,23 @@ static inline void itohs(uint32_t value, char* str)
     str[8] = '\0';
 }
 
+static void panic_append_parts(const char *const *parts, unsigned count)
+{
+    char *out = g_esp_amp_subcore_panic_dump->abort_details;
+    unsigned remaining = ESP_AMP_PANIC_ABORT_DETAILS_LENGTH - 1;
+    for (unsigned i = 0; i < count; i++) {
+        const char *part = parts[i];
+        while (remaining && *part) {
+            *out++ = *part++;
+            remaining--;
+        }
+        if (!remaining) {
+            break;
+        }
+    }
+    *out = '\0';
+}
+
 void panic_handler(RvExcFrame *frame, int exccause)
 __attribute__((alias("subcore_panic_dump")));
 
@@ -143,8 +160,6 @@ void __attribute__((noreturn)) __assert_func(const char *file, int line, const c
     g_esp_amp_subcore_panic_dump->abort_details[sizeof(buff) - 1] = '\0';
 #else
     char lbuf[6];
-    uint32_t rem_len = ESP_AMP_PANIC_ABORT_DETAILS_LENGTH - 1;
-    uint32_t off = 0;
 
     itods(line, lbuf, 6);
 
@@ -152,18 +167,7 @@ void __attribute__((noreturn)) __assert_func(const char *file, int line, const c
 
     ESP_AMP_PM_SKIP_LIGHT_SLEEP_ENTER();
 
-    for (int i = 0; i < sizeof(str) / sizeof(str[0]); i++) {
-        uint32_t len = strlen(str[i]);
-        uint32_t cpy_len = MIN(len, rem_len);
-        memcpy(g_esp_amp_subcore_panic_dump->abort_details + off, str[i], cpy_len);
-        rem_len -= cpy_len;
-        off += cpy_len;
-        if (rem_len == 0) {
-            break;
-        }
-    }
-
-    g_esp_amp_subcore_panic_dump->abort_details[off] = '\0';
+    panic_append_parts(str, sizeof(str) / sizeof(str[0]));
 #endif
     g_esp_amp_subcore_panic_dump->is_abort = true;
 
@@ -184,25 +188,13 @@ void __attribute__((noreturn)) esp_amp_subcore_abort(void)
 #define ERR_STR2  " on subcore"
 
     char addr_buf[9] = { 0 };
-    uint32_t rem_len = ESP_AMP_PANIC_ABORT_DETAILS_LENGTH - 1;
-    uint32_t off = 0;
 
     itohs((uint32_t)(__builtin_return_address(0) - 4), addr_buf);
     const char *str[] = { ERR_STR1, addr_buf, ERR_STR2 };
 
     ESP_AMP_PM_SKIP_LIGHT_SLEEP_ENTER();
 
-    for (int i = 0; i < sizeof(str) / sizeof(str[0]); i++) {
-        uint32_t len = strlen(str[i]);
-        uint32_t cpy_len = MIN(len, rem_len);
-        memcpy(g_esp_amp_subcore_panic_dump->abort_details + off, str[i], cpy_len);
-        rem_len -= cpy_len;
-        off += cpy_len;
-        if (rem_len == 0) {
-            break;
-        }
-    }
-    g_esp_amp_subcore_panic_dump->abort_details[off] = '\0';
+    panic_append_parts(str, sizeof(str) / sizeof(str[0]));
     g_esp_amp_subcore_panic_dump->is_abort = true;
 
     ESP_AMP_PM_SKIP_LIGHT_SLEEP_EXIT();

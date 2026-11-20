@@ -35,27 +35,24 @@
 
 #define is_digit(c) ((c >= '0') && (c <= '9'))
 
-static int _cvt(unsigned long long val, char *buf, long radix, const char *digits)
+static const char *_cvt(unsigned long long val, char *buf, long radix, const char *digits, int *length)
 {
-    char temp[64];
-    char *cp = temp;
-    int length = 0;
-
-    if (val == 0) {
-        /* Special case */
-        *cp++ = '0';
-    } else {
-        while (val) {
-            *cp++ = digits[val % radix];
-            val /= radix;
-        }
-    }
-    while (cp != temp) {
-        *buf++ = *--cp;
-        length++;
-    }
-    *buf = '\0';
-    return (length);
+    /* The caller's buffer holds at least 20 decimal digits plus the terminator.
+     * Hexadecimal needs at most 16 digits. Return the populated suffix directly.
+     */
+    char *end = buf + 20;
+    char *start = end;
+    *start = '\0';
+    do {
+        /* q * radix <= val, so subtraction gives the exact remainder without
+         * retaining a second 64-bit division runtime helper.
+         */
+        unsigned long long quotient = val / radix;
+        *--start = digits[val - quotient * radix];
+        val = quotient;
+    } while (val);
+    *length = end - start;
+    return start;
 }
 
 /* Bound diagnostic fields without adding a full libc formatter or allocation. */
@@ -206,14 +203,15 @@ static int subcore_vprintf(void (*emit)(char c), const char *fmt, va_list ap)
                     goto invalid_format;
                 }
                 for (int bit = 0; bit < bits; bit++) {
-                    emit((value >> bit) & 1 ? '1' : '.');
+                    emit(value & 1 ? '1' : '.');
+                    value >>= 1;
                     result++;
                 }
                 continue;
             }
             int radix = (conversion == 'x' || conversion == 'X' || conversion == 'p') ? 16 : 10;
-            length = _cvt(value, buffer, radix,
-                          conversion == 'X' ? "0123456789ABCDEF" : "0123456789abcdef");
+            text = _cvt(value, buffer, radix,
+                        conversion == 'X' ? "0123456789ABCDEF" : "0123456789abcdef", &length);
             if (precision == 0 && value == 0) {
                 length = 0;
             }

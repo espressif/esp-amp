@@ -22,7 +22,6 @@ __start:
 	/* setup the stack pointer */
 	la sp, __stack_top
 
-    la      a0, __libc_fini_array   # Register global termination functions
 #if CONFIG_LIBC_PICOLIBC
     la      tp, __tls_base
 #endif
