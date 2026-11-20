@@ -1,22 +1,25 @@
 include: /.gitlab/template.yml
 
 ._default_test_script:
+  variables:
+    ESP_EMULATOR_RELEASE_FILE: $CI_PROJECT_DIR/.gitlab/emulator/release.json
   script:
     - ls -lha "build_${IDF_VER}_${TARGET}"
-    - chmod +x $CI_PROJECT_DIR/.gitlab/test_with_retries.sh
-    - $CI_PROJECT_DIR/.gitlab/test_with_retries.sh
-      "${TARGET}"
-      "${IDF_VER}"
-      "build_${IDF_VER}_${TARGET}"
+    - uv run python "$CI_PROJECT_DIR/.gitlab/emulator/run_unity_tests.py"
+      --target "${TARGET}"
+      --build-dir "build_${IDF_VER}_${TARGET}"
 
 ._default_test_artifacts:
   artifacts:
     name: "report-${TEST_DIRNAME}-${TARGET}-${IDF_VER}-${CI_COMMIT_REF_SLUG}"
     when: always
     paths:
-      - "test_apps/${TEST_DIRNAME}/result.xml"
+      - "test_apps/${TEST_DIRNAME}/build_${IDF_VER}_${TARGET}/result.xml"
+      - "test_apps/${TEST_DIRNAME}/build_${IDF_VER}_${TARGET}/emulator.log"
+      - "test_apps/${TEST_DIRNAME}/build_${IDF_VER}_${TARGET}/emulator-info.json"
+      - "test_apps/${TEST_DIRNAME}/build_${IDF_VER}_${TARGET}/test-logs/"
     reports:
-      junit: "test_apps/${TEST_DIRNAME}/result.xml"
+      junit: "test_apps/${TEST_DIRNAME}/build_${IDF_VER}_${TARGET}/result.xml"
     expire_in: 1 week
 
 test (basic):
@@ -26,8 +29,14 @@ test (basic):
     - .default_matrix
     - .test_template
   needs:
+    - job: test (CI tools)
+      artifacts: true
     - job: build (basic)
       artifacts: true
+      parallel:
+        matrix:
+          - IDF_VER: ['$[[ matrix.IDF_VER ]]']
+            TARGET: ['$[[ matrix.TARGET ]]']
   variables:
     TEST_DIRNAME: esp_amp_basic_tests
 
@@ -38,9 +47,67 @@ test (light sleep):
     - .subcore_type_lp_matrix
     - .test_template
   needs:
+    - job: test (CI tools)
+      artifacts: true
     - job: build (light sleep)
       artifacts: true
-    - job: test (basic)
-      artifacts: false
+      parallel:
+        matrix:
+          - IDF_VER: ['$[[ matrix.IDF_VER ]]']
+            TARGET: ['$[[ matrix.TARGET ]]']
   variables:
     TEST_DIRNAME: esp_amp_light_sleep_tests
+
+.hardware_test_template:
+  extends: .test_template
+  tags: [tester]
+  resource_group: ${TARGET}
+  when: manual
+  allow_failure: true
+  script:
+    - bash "$CI_PROJECT_DIR/.gitlab/hardware/run_unity_tests.sh" "${TARGET}" "${IDF_VER}" "build_${IDF_VER}_${TARGET}"
+  artifacts:
+    when: always
+    paths:
+      - "test_apps/${TEST_DIRNAME}/result.xml"
+    reports:
+      junit: "test_apps/${TEST_DIRNAME}/result.xml"
+
+hardware (basic):
+  extends: [.default_matrix, .hardware_test_template]
+  needs:
+    - job: build (basic)
+      artifacts: true
+      parallel:
+        matrix:
+          - IDF_VER: ['$[[ matrix.IDF_VER ]]']
+            TARGET: ['$[[ matrix.TARGET ]]']
+  variables:
+    TEST_DIRNAME: esp_amp_basic_tests
+
+hardware (light sleep):
+  extends: [.subcore_type_lp_matrix, .hardware_test_template]
+  needs:
+    - job: build (light sleep)
+      artifacts: true
+      parallel:
+        matrix:
+          - IDF_VER: ['$[[ matrix.IDF_VER ]]']
+            TARGET: ['$[[ matrix.TARGET ]]']
+  variables:
+    TEST_DIRNAME: esp_amp_light_sleep_tests
+
+test (CI tools):
+  extends: ._test_trigger
+  variables:
+    TEST_DIRNAME: "{esp_amp_basic_tests,esp_amp_light_sleep_tests}"
+  stage: build
+  tags: [esp-amp-local-docker]
+  image: python:3.12-slim
+  script:
+    - python -m unittest discover -s .gitlab/emulator/tests -v
+    - python .gitlab/emulator/install.py --resolve-release .gitlab/emulator/release.json
+  artifacts:
+    paths:
+      - .gitlab/emulator/release.json
+    expire_in: 1 week

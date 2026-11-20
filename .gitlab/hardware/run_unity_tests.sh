@@ -1,6 +1,7 @@
 #!/bin/bash
 set -u
 set -o pipefail
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # --- Script Arguments ---
 if [ "$#" -ne 3 ]; then
@@ -51,18 +52,16 @@ for attempt in $(seq 1 $MAX_ATTEMPTS); do
   xml_parsable_and_exists=false
 
   if [ -f "${XML_REPORT_FILE}" ] && [ -r "${XML_REPORT_FILE}" ]; then
-    xml_parsable_and_exists=true
-    count_output=$(grep -c "<testcase" "${XML_REPORT_FILE}" 2>/dev/null || echo "0")
-
-    if [[ "$count_output" =~ ^[0-9]+$ ]]; then
+    if count_output=$(python "${SCRIPT_DIR}/../common/check_unity_report.py" "${XML_REPORT_FILE}"); then
+      xml_parsable_and_exists=true
       actual_test_count=$count_output
     else
-      echo "Warning: Could not parse test case count from ${XML_REPORT_FILE} (output: '${count_output}'). Assuming 0."
+      echo "JUnit report is invalid, failed, or contains no executed Unity cases."
       actual_test_count=0
     fi
     echo "Found ${actual_test_count} test cases in ${XML_REPORT_FILE}."
 
-    if [ "${actual_test_count}" -gt "1" ]; then
+    if [ "${actual_test_count}" -gt "0" ]; then
       test_count_sufficient=true
     fi
   else

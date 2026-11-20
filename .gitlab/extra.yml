@@ -8,7 +8,7 @@ include: /.gitlab/template.yml
 build (example, build_system, unified_build):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: build_system/unified_build
@@ -16,7 +16,7 @@ build (example, build_system, unified_build):
 build (example, build_system, separate_build, maincore_project):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: build_system/separate_build/maincore_project
@@ -24,15 +24,28 @@ build (example, build_system, separate_build, maincore_project):
 build (example, build_system, separate_build, subcore_project):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: build_system/separate_build/subcore_project
+  script:
+    - export IDF_TARGET=${TARGET}
+    - idf.py build
+    - test -s build/subcore_separate_build.elf
+    - test -s build/subcore_separate_build.bin
+    - python -m esptool --chip "${TARGET}" image_info build/subcore_separate_build.bin
+  artifacts:
+    name: "subcore-${TARGET}-${IDF_VER}-${CI_COMMIT_REF_SLUG}"
+    paths:
+      - examples/build_system/separate_build/subcore_project/build/subcore_separate_build.elf
+      - examples/build_system/separate_build/subcore_project/build/subcore_separate_build.bin
+      - examples/build_system/separate_build/subcore_project/build/subcore_separate_build.map
+    expire_in: 1 week
 
 build (example, event):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: event
@@ -40,7 +53,7 @@ build (example, event):
 build (example, rpc, maincore_client_subcore_server):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: rpc/maincore_client_subcore_server
@@ -48,7 +61,7 @@ build (example, rpc, maincore_client_subcore_server):
 build (example, rpc, subcore_client_maincore_server):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: rpc/subcore_client_maincore_server
@@ -56,7 +69,7 @@ build (example, rpc, subcore_client_maincore_server):
 build (example, rpmsg_send_recv):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: rpmsg_send_recv
@@ -64,7 +77,7 @@ build (example, rpmsg_send_recv):
 build (example, software_interrupt):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: software_interrupt
@@ -72,7 +85,7 @@ build (example, software_interrupt):
 build (example, virtqueue):
   extends:
     - ._default_example_build_script
-    - .default_matrix
+    - .default_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: virtqueue
@@ -80,7 +93,39 @@ build (example, virtqueue):
 build (example, light_sleep):
   extends:
     - ._default_example_build_script
-    - .subcore_type_lp_matrix
+    - .subcore_type_lp_build_matrix
     - .example_template
   variables:
     EXAMPLE_DIRNAME: light_sleep
+
+build (example, PURE_RTC LTO):
+  extends: .example_template
+  rules:
+    - if: $ESP_AMP_CI_SCOPE == "lto"
+    - !reference [._example_trigger, rules]
+  interruptible: true
+  parallel:
+    matrix:
+      - IDF_VER: ["release-v5.3", "release-v5.4", "release-v5.5", "release-v6.0", "release-v6.1"]
+        TARGET: ["esp32c6"]
+        EXAMPLE_DIRNAME:
+          - virtqueue
+          - rpmsg_send_recv
+          - rpc/maincore_client_subcore_server
+          - rpc/subcore_client_maincore_server
+  script:
+    - export IDF_TARGET=${TARGET}
+    - idf.py -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.pure_rtc_lto" build
+    - grep -q '^#define CONFIG_ESP_AMP_SUBCORE_BUILD_TYPE_PURE_RTC_RAM_APP 1$' build/subcore/config/sdkconfig.h
+    - grep -q '^#define CONFIG_ESP_AMP_SUBCORE_LTO_ENABLE 1$' build/subcore/config/sdkconfig.h
+    - grep -q '\.ltrans' build/subcore/*.map
+    - test -s build/subcore/*.elf
+    - test -s build/subcore/*.bin
+  artifacts:
+    name: "lto-${TARGET}-${IDF_VER}-${CI_JOB_ID}"
+    paths:
+      - "examples/${EXAMPLE_DIRNAME}/build/subcore/*.elf"
+      - "examples/${EXAMPLE_DIRNAME}/build/subcore/*.bin"
+      - "examples/${EXAMPLE_DIRNAME}/build/subcore/*.map"
+      - "examples/${EXAMPLE_DIRNAME}/build/subcore/config/sdkconfig.json"
+    expire_in: 1 week
