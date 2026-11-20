@@ -173,13 +173,18 @@ SECTIONS
 
 #endif
 
+  /* Keep the fixed stack limit outside output sections: RISC-V relaxation
+   * must not relocate this memory-region boundary. */
+  __stack_top = (ORIGIN(rtc_ram) + LENGTH(rtc_ram)) & ~15;
+  __stack_size_min = CONFIG_ESP_AMP_SUBCORE_STACK_SIZE_MIN;
   .stack :
   {
     __stack_bottom = .;
-    __stack_size_min = CONFIG_ESP_AMP_SUBCORE_STACK_SIZE_MIN;
-    __stack_top = ORIGIN(rtc_ram) + LENGTH(rtc_ram);
-    ASSERT(__stack_top - __stack_bottom >= __stack_size_min, "Error: no space for stack");
   } > rtc_ram
+  /* Evaluate absolute addresses outside the output section. */
+  ASSERT(__stack_top >= __stack_bottom &&
+         (__stack_top - __stack_bottom) >= __stack_size_min,
+         "Error: no space for stack")
 
   . = ORIGIN(ulp_shared_mem);
   .shared_mem ALIGN(4):

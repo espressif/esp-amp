@@ -109,13 +109,11 @@ SECTIONS
   __heap_end = ALIGN(8);
 #endif
 
-  .stack :
-  {
-    __stack_bottom = .;
-    __stack_size_min = CONFIG_ESP_AMP_SUBCORE_STACK_SIZE_MIN;
-    __stack_top = __stack_bottom + __stack_size_min;
-    ASSERT(__stack_bottom + __stack_size_min == __stack_top, "Error: no space for stack");
-  }
+  /* Stack bounds are absolute symbols, outside relocatable output sections. */
+  __stack_bottom = ALIGN(16);
+  __stack_size_min = CONFIG_ESP_AMP_SUBCORE_STACK_SIZE_MIN;
+  __stack_top = ALIGN(__stack_bottom + __stack_size_min, 16);
+  ASSERT(__stack_top - __stack_bottom >= __stack_size_min, "Error: no space for stack")
 
   . = __stack_top;
 
