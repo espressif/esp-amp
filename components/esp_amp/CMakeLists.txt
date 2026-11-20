@@ -40,6 +40,7 @@ if(BOOTLOADER_BUILD)
         "${CMAKE_CURRENT_LIST_DIR}/src/event/baremetal/esp_amp_event.c"
         "${CMAKE_CURRENT_LIST_DIR}/port/env/baremetal/esp_amp_env.c"
         "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_panic/panic_subcore.c"
+        "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_stdio.c"
     )
 
     if(CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE)
