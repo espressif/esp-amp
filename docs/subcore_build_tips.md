@@ -4,11 +4,15 @@ This document covers build configuration and optimization techniques for ESP-AMP
 
 ## Common Toolchain Settings
 
-ESP-AMP subcore application is built with Newlib nano variant (`libc_nano.a` and `libm_nano.a`), which provides a smaller footprint compared to the standard Newlib. To find the global toolchain settings for building subcore application, check [this](../components/esp_amp/cmake/esp32c6/toolchain-esp-lp-rv32.cmake).
+Subcore applications use the SDK's selected libc: Newlib on IDF 5.x, and Picolibc by default on IDF 6.x. `CONFIG_ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT` defaults to integer-only buffer formatting on LP subcores and floating-point formatting on HP subcores. Newlib uses its nano library for integer-only formatting and its full library for floating-point formatting; Picolibc selects its upstream long-integer or double-precision formatter. See [Libc Buffer Formatting](./system.md#libc-buffer-formatting) for capability limits and heap requirements. The [subcore build entry](../components/esp_amp/cmake/subcore_project.cmake) selects the toolchain for the SDK version.
 
-Additional options are defined [here](../components/esp_amp/cmake/subcore_project.cmake). For example, to support routing subcore printf output to multiple consoles (LP UART, HP UART, and supplicant interface), we use `esp_amp_subcore_printf` defined [here](../components/esp_amp/system/esp_amp_print.c) instead of the standard newlib implementation. This is achieved by function wrapping, where the custom implementation intercepts calls to printf. Similarly, `abort` is also wrapped by `esp_amp_subcore_abort()` defined [here](../components/esp_amp/system/esp_amp_panic/panic_subcore.c) which triggers a panic backtrace instead of the newlib implementation that simply calls `exit(1)`.
+Additional options are defined [here](../components/esp_amp/cmake/subcore_project.cmake). Console output is wrapped by [`esp_amp_subcore_printf`](../components/esp_amp/system/esp_amp_print.c) to support LP UART, HP UART and the supplicant transport. [`esp_amp_subcore_abort()`](../components/esp_amp/system/esp_amp_panic/panic_subcore.c) wraps `abort` to capture subcore panic diagnostics.
 
-Syscalls required by newlib are defined [here](../components/esp_amp/idf_stub/esp_system/syscalls.c).
+Syscalls required by the selected libc are defined [here](../components/esp_amp/idf_stub/esp_system/syscalls.c).
+
+## C++ Initialization and Cleanup
+
+Global constructors run before the subcore's `main()`, and automatic C++ objects are destroyed when their scope ends. Registered `atexit` handlers and C++ global destructors run through the selected libc's `exit()` path before the toolchain's terminal `_exit()` operation. LP startup halts after `main()` returns without implicit global cleanup; P4 startup calls `exit(0)` after `main()` returns. Arrange explicit global-resource cleanup before returning from LP `main()`. Stopping the LP subcore does not unwind its C++ stack.
 
 ## IDF Stub
 
@@ -31,13 +35,13 @@ The build process of ESP-AMP subcore project is almost the same as maincore proj
 
 ESP32-P4 HP core supports RISC-V Single-Precision Floating-Point extension. This enables hardware FPU acceleration for floating-point arithmetic and thus provide a significant performance boost for applications that rely heavily on floating-point operations. ESP-AMP enables this feature by default when the ESP32-P4 HP core is selected as the subcore. However, this feature comes with trade-offs, particularly in terms of context switch overhead. Hardware-based floating-point operations require saving and restoring additional registers, which can increase the time needed for context switching. This overhead can impact ISR handling speed and compromise the system's real-time performance. ESP-AMP offers the flexibility to whether enable hardware FPU in ISRs or not. By default, it is disabled to achieve better real-time performance, and any attempt to execute floating-point instructions in ISR context will result in an illegal instruction exception. If you decide to enable hardware-based floating-point operations in ISRs, set `CONFIG_ESP_AMP_SUBCORE_ENABLE_HW_FPU_IN_ISR=y`.
 
-Due to the lack of hardware FPU, any floating-point operations on LP core are executed purely in software using the built-in libc provided by the compiler (in the case of ESP-AMP, this is newlib-nano). This software-based approach significantly increases code size and computational overhead. Therefore, it is strongly recommended to use integer operations exclusively when the LP core is selected as the subcore.
+LP subcores implement floating-point arithmetic in software using the toolchain runtime. This increases code size and execution cost; prefer integer arithmetic on LP targets. Arithmetic support is separate from the libc buffer-formatting option described above.
 
 **NOTE**: Printing floating-point numbers to the console is not supported by either HP or LP subcore.
 
 ### Heap & Stack
 
-Dynamic memory allocation is supported on subcore project but this feature is not enabled by default. To enable it, set `CONFIG_ESP_AMP_SUBCORE_ENABLE_HEAP=y`. Calling `malloc()` without enabling this option won't give error during build time, but `malloc()` will always return -1 during runtime. Heap size can be configured via `CONFIG_ESP_AMP_SUBCORE_HEAP_SIZE`.
+Dynamic memory allocation is disabled by default. Enable it with `CONFIG_ESP_AMP_SUBCORE_ENABLE_HEAP=y` and configure the heap size with `CONFIG_ESP_AMP_SUBCORE_HEAP_SIZE`. With heap support disabled, nonzero `malloc()` requests fail with `NULL` and `ENOMEM`.
 
 Stack is allocated from RTC RAM on ESP32-C5 and ESP32-C6 and from HP RAM on ESP32-P4. At present, stack smashing detection & protection mechanism is not supported on subcore. As stack grows, it may overwrite heap or `.bss` section without any warning and cause unpredictable results. Therefore, it is recommended to reserve enough stack space for subcore application. Sdkconfig option `ESP_AMP_SUBCORE_STACK_SIZE_MIN` can be used to specify the minimum stack size. If the remaining memory space is insufficient to allocate the stack, build will fail.
 
@@ -60,6 +64,14 @@ Link Time Optimization (LTO) can further reduce binary size by enabling more agg
 However, LTO can interfere with ESP-IDF's linker script generation system (ldgen). During LTO, symbol names that guide ldgen's section placement decisions may be modified or eliminated, causing ldgen to place objects and sections in incorrect memory destinations. 
 
 In ESP-AMP, LTO can be safely enabled only when `CONFIG_ESP_AMP_SUBCORE_BUILD_TYPE_PURE_RTC_RAM_APP=y` is configured. In this build type, all sections are placed in RTC RAM, providing only one possible destination. This ensures ldgen to produce correct results even with LTO enabled.
+
+The virtqueue, RPMsg and both RPC examples provide `sdkconfig.pure_rtc_lto`. From one of those example directories, build for ESP32-C6 with a fresh sdkconfig so the profile's defaults take effect.
+
+```sh
+idf.py -B build-pure-rtc-lto -D IDF_TARGET=esp32c6 \
+    -D SDKCONFIG=build-pure-rtc-lto/sdkconfig \
+    -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.pure_rtc_lto' build
+```
 
 **Note:** The standard `idf.py size` command does not work correctly with LTO-enabled builds. Use the next-generation size analysis tool instead:
 

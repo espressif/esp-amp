@@ -12,10 +12,9 @@ This example demonstrates the following features:
 
 ## Quick start
 
-You can build and flash the example by running the following command:
+The maincore component manifest resolves ESP-AMP from this checkout. No ESP-AMP path environment variable is required. Build and flash with:
 
 ```shell
-export ESP_AMP_PATH=<path/to/esp-amp>
 source ${IDF_PATH}/export.sh
 idf.py set-target <target>
 idf.py build
