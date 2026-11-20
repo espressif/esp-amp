@@ -1,0 +1,6 @@
+version: "0.1.0"
+description: Asymmetric multiprocessing on ESP32 HP and LP cores
+url: https://github.com/espressif/esp-amp
+repository: https://github.com/espressif/esp-amp.git
+dependencies:
+  idf: ">=5.3"

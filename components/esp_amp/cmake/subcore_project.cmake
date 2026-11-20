@@ -1,3 +1,5 @@
+get_filename_component(_esp_amp_component_dir "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+
 if(NOT DEFINED IDF_PATH)
     set(IDF_PATH $ENV{IDF_PATH})
 endif()
@@ -38,8 +40,8 @@ endif()
 
 list(APPEND EXTRA_COMPONENT_DIRS
     ${IDF_PATH}/components/bootloader/subproject/components
-    ${ESP_AMP_PATH}/components/esp_amp/idf_stub
-    ${ESP_AMP_PATH}/components/esp_amp
+    ${_esp_amp_component_dir}/idf_stub
+    ${_esp_amp_component_dir}
 )
 
 # Include sdkconfig.h derived from the parent build.
@@ -58,7 +60,7 @@ if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     # IDF owns the ISA/revision and libc flags, including 6.1 response files.
     set(TOOLCHAIN_FLAG "${IDF_PATH}/tools/cmake/toolchain-${IDF_TARGET}.cmake" CACHE PATH "" FORCE)
 else()
-    set(TOOLCHAIN_FLAG ${ESP_AMP_PATH}/components/esp_amp/cmake/${IDF_TARGET}/toolchain-${TOOLCHAIN_FLAG_SUFFIX}.cmake CACHE PATH "" FORCE)
+    set(TOOLCHAIN_FLAG ${_esp_amp_component_dir}/cmake/${IDF_TARGET}/toolchain-${TOOLCHAIN_FLAG_SUFFIX}.cmake CACHE PATH "" FORCE)
 endif()
 set(CMAKE_TOOLCHAIN_FILE ${TOOLCHAIN_FLAG} CACHE PATH "" FORCE)
 set(BOOTLOADER_BUILD 1 CACHE BOOL "" FORCE)

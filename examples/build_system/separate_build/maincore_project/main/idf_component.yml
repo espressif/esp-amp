@@ -1,0 +1,4 @@
+dependencies:
+  espressif/esp_amp:
+    version: "*"
+    override_path: ../../../../../components/esp_amp

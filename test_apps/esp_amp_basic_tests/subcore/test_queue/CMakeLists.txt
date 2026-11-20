@@ -5,7 +5,7 @@ if(NOT SUBCORE_BUILD)
     return()
 endif()
 
-include(${ESP_AMP_PATH}/components/esp_amp/cmake/subcore_project.cmake)
+include("${ESP_AMP_COMPONENT_DIR}/cmake/subcore_project.cmake")
 
 # SUBCORE_APP_NAME is defined in subcore_config.cmake
 set(PROJECT_VER "1.0")

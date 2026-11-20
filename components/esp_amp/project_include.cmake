@@ -1,4 +1,8 @@
+set_property(GLOBAL PROPERTY _ESP_AMP_COMPONENT_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
 function(esp_amp_add_subcore_project subcore_app_name subcore_project_dir)
+
+    get_property(_esp_amp_component_dir GLOBAL PROPERTY _ESP_AMP_COMPONENT_DIR)
 
     set(options EMBED PARTITION)
     set(single_value TYPE SUBTYPE)
@@ -26,7 +30,7 @@ function(esp_amp_add_subcore_project subcore_app_name subcore_project_dir)
         BINARY_DIR "${SUBCORE_BUILD_DIR}"
         CMAKE_ARGS  -DSDKCONFIG=${sdkconfig} -DIDF_PATH=${idf_path} -DIDF_TARGET=${idf_target}
         -DCONFIG_DIR=${config_dir} -DSUBCORE_BUILD=ON -DSUBCORE_APP_NAME=${subcore_app_name}
-        -DESP_AMP_PATH=${ESP_AMP_PATH} -DUNIFIED_BUILD=ON
+        -DESP_AMP_COMPONENT_DIR=${_esp_amp_component_dir} -DUNIFIED_BUILD=ON
         ${extra_cmake_args}
         INSTALL_COMMAND ""
         BUILD_ALWAYS 1  # no easy way around this...

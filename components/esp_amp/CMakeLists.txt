@@ -5,30 +5,30 @@ set(includes "")
 set(priv_includes "")
 
 set(srcs_common
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_sys_info.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_sw_intr.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_queue.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_rpmsg.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_utils.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/rpc/esp_amp_rpc_client.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/rpc/esp_amp_rpc_server.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_sys_info.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_sw_intr.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_queue.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_rpmsg.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_utils.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/rpc/esp_amp_rpc_client.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/rpc/esp_amp_rpc_server.c"
 
-    "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_print.c"
-    "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_service.c"
-    "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_panic/panic_common.c"
-    "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_system.c"
+    "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_print.c"
+    "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_service.c"
+    "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_panic/panic_common.c"
+    "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_system.c"
 )
 
 set(includes_common
-    "${ESP_AMP_PATH}/components/esp_amp/include"
-    "${ESP_AMP_PATH}/components/esp_amp/port/include"
-    "${ESP_AMP_PATH}/components/esp_amp/system/include"
+    "${CMAKE_CURRENT_LIST_DIR}/include"
+    "${CMAKE_CURRENT_LIST_DIR}/port/include"
+    "${CMAKE_CURRENT_LIST_DIR}/system/include"
 )
 
 set(priv_includes_common
-    "${ESP_AMP_PATH}/components/esp_amp/priv_include"
-    "${ESP_AMP_PATH}/components/esp_amp/system/priv_include"
+    "${CMAKE_CURRENT_LIST_DIR}/priv_include"
+    "${CMAKE_CURRENT_LIST_DIR}/system/priv_include"
 )
 
 if(BOOTLOADER_BUILD)
@@ -37,26 +37,26 @@ if(BOOTLOADER_BUILD)
 
     list(APPEND srcs
         ${srcs_common}
-        "${ESP_AMP_PATH}/components/esp_amp/src/event/baremetal/esp_amp_event.c"
-        "${ESP_AMP_PATH}/components/esp_amp/port/env/baremetal/esp_amp_env.c"
-        "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_panic/panic_subcore.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/event/baremetal/esp_amp_event.c"
+        "${CMAKE_CURRENT_LIST_DIR}/port/env/baremetal/esp_amp_env.c"
+        "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_panic/panic_subcore.c"
     )
 
     if(CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE)
         list(APPEND srcs
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/lp_core/esp_amp_platform.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/lp_core/esp_amp_platform.c"
         )
     else()
         list(APPEND srcs
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/sw_intr/intmtx/esp_amp_platform_sw_intr.c"
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/hp_core/esp_amp_platform.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/intmtx/esp_amp_platform_sw_intr.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/hp_core/esp_amp_platform.c"
         )
     endif()
 
     if(CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE)
         list(APPEND srcs
-            "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_pm.c"
+            "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_pm.c"
         )
     endif()
 
@@ -122,28 +122,28 @@ else()
 
         list(APPEND srcs
             ${srcs_common}
-            "${ESP_AMP_PATH}/components/esp_amp/src/event/freertos/esp_amp_event.c"
-            "${ESP_AMP_PATH}/components/esp_amp/port/env/freertos/esp_amp_env.c"
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/hp_core/esp_amp_platform.c"
+            "${CMAKE_CURRENT_LIST_DIR}/src/event/freertos/esp_amp_event.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/env/freertos/esp_amp_env.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/hp_core/esp_amp_platform.c"
 
-            "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_loader.c"
-            "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_cpu.c"
-            "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_panic/panic_maincore.c"
+            "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_loader.c"
+            "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_cpu.c"
+            "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_panic/panic_maincore.c"
         )
 
         if(CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE)
             list(APPEND srcs
-                "${ESP_AMP_PATH}/components/esp_amp/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"
+                "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"
             )
         else()
             list(APPEND srcs
-                "${ESP_AMP_PATH}/components/esp_amp/port/platform/sw_intr/intmtx/esp_amp_platform_sw_intr.c"
+                "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/intmtx/esp_amp_platform_sw_intr.c"
             )
         endif()
 
         if(CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE)
             list(APPEND srcs
-                "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_pm.c"
+                "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_pm.c"
             )
         endif()
     endif()
@@ -166,7 +166,7 @@ else()
     idf_build_get_property(project_name PROJECT_NAME)
     idf_build_get_property(python PYTHON)
     add_custom_target(check_symbols ALL
-        COMMAND ${python} ${ESP_AMP_PATH}/components/esp_amp/scripts/check_symbols.py --elf_file ${project_name}.elf
+        COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/scripts/check_symbols.py --elf_file ${project_name}.elf
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         COMMENT "Checking symbols"
         VERBATIM)
