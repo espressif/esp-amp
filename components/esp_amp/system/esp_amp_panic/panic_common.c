@@ -122,10 +122,10 @@ static void subcore_panic_print_stack(void)
 #if CONFIG_ESP_AMP_SUBCORE_TYPE_HP_CORE
 static void subcore_panic_print_extra_regs(void)
 {
-    RvExtraExcFrame *exframe = (RvExtraExcFrame *)(g_esp_amp_subcore_panic_dump->register_dump + sizeof(RvExcFrame));
+    RvExtraExcFrame *exframe = (RvExtraExcFrame *)((char *)g_esp_amp_subcore_panic_dump->register_dump + sizeof(RvExcFrame));
 
     subcore_panic_print_str("\n");
-    uint32_t* frame_ints = (uint32_t*)(&exframe);
+    uint32_t *frame_ints = (uint32_t *)exframe;
     for (int x = 0; x < DIM(extra_desc); x++) {
         if (extra_desc[x][0] != 0) {
             const int not_last = (x + 1) % 4;
