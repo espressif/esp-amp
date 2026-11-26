@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -173,16 +173,23 @@ static int notify_cb(void* args)
 int esp_amp_system_service_init(void)
 {
 #if IS_MAIN_CORE
-    assert(esp_amp_queue_main_init(&service_queue, SERVICE_QUEUE_LEN, SERVICE_QUEUE_ITEM_SIZE, recv_cb, NULL, false, SYS_INFO_RESERVED_ID_SYSTEM) == 0);
-    assert(esp_amp_queue_intr_enable(&service_queue, SW_INTR_RESERVED_ID_SYS_SVC) == 0);
+    if (esp_amp_queue_main_init(&service_queue, SERVICE_QUEUE_LEN, SERVICE_QUEUE_ITEM_SIZE,
+                                recv_cb, NULL, false, SYS_INFO_RESERVED_ID_SYSTEM) != 0 ||
+            esp_amp_queue_intr_enable(&service_queue, SW_INTR_RESERVED_ID_SYS_SVC) != 0) {
+        return -1;
+    }
 
     supplicant_daemon = xTaskCreateStatic(supplicant_task, "amp_supp",
                                           SERVICE_DAEMON_STACK_SIZE,
                                           NULL, SERVICE_DAEMON_PRIORITY,
                                           daemon_task_stack, &daemon_task_stg);
-    assert(supplicant_daemon != NULL);
+    if (!supplicant_daemon) {
+        return -1;
+    }
 #else
-    assert(esp_amp_queue_sub_init(&service_queue, notify_cb, NULL, true, SYS_INFO_RESERVED_ID_SYSTEM) == 0);
+    if (esp_amp_queue_sub_init(&service_queue, notify_cb, NULL, true, SYS_INFO_RESERVED_ID_SYSTEM) != 0) {
+        return -1;
+    }
 #endif
 
     s_system_service_ready = true;
