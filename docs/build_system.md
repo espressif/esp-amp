@@ -6,6 +6,40 @@ This document introduces the build system of ESP-AMP, where to store subcore fir
 
 An ESP-AMP project generates two separated firmwares for maincore target and subcore target respectively. Maincore firmware follows the standard IDF buildflow. Subcore firmware is built by an external CMake project with its own toolchain settings. After building, subcore firmware can be embedded into maincore firmware as a binary blob or stored in a separate flash partition. It then can be loaded to DRAM by maincore firmware for subcore to execute.
 
+The LP-subcore build schemes apply to ESP32-C5 and ESP32-C6. The HP-subcore build schemes apply to ESP32-P4. Use the ESP-IDF versions listed in [Supported ESP-IDF Version and SoCs](../README.md#supported-esp-idf-version-and-socs).
+
+## Component discovery
+
+### Unified build
+
+The [unified-build example](../examples/build_system/unified_build/) declares ESP-AMP in `maincore/idf_component.yml`. The checked-in manifest uses `override_path` for this checkout. To download ESP-AMP from Git instead, replace that dependency with:
+
+```yaml
+dependencies:
+  espressif/esp_amp:
+    git: https://github.com/espressif/esp-amp.git
+    path: components/esp_amp
+```
+
+The example's `maincore/CMakeLists.txt` registers the maincore component and requests the child build. Its EMBED branch uses:
+
+```cmake
+idf_component_register(SRCS "main/app_main.c" INCLUDE_DIRS "../common" REQUIRES esp_amp)
+esp_amp_add_subcore_project(${SUBCORE_APP_NAME} ${SUBCORE_PROJECT_DIR} EMBED)
+```
+
+The example's [subcore/CMakeLists.txt](../examples/build_system/unified_build/subcore/CMakeLists.txt) includes ESP-AMP's child build entry. To build both firmwares, run `idf.py build` from `examples/build_system/unified_build/`. The Component Manager resolves the manifest dependency; `esp_amp_add_subcore_project()` supplies `ESP_AMP_COMPONENT_DIR` to the child; in EMBED mode it attaches the child binary to the maincore component. No ESP-AMP path variable is needed in the maincore project. Pin a Git dependency with `version`. For child Kconfig processing and the `SUBCORE_BUILD` guard, see [Configure Subcore Component](#configure-subcore-component).
+
+### Standalone subcore
+
+The ESP-AMP component, containing `cmake/subcore_project.cmake`, must already be local before the standalone subcore's `project()` call; the standalone project's own manifest cannot download that initial build entry. Use a checkout as in the [separate-build example](../examples/build_system/separate_build/subcore_project/CMakeLists.txt), or first run `idf.py reconfigure` in a maincore project to resolve its ESP-AMP dependency. With `include("${ESP_AMP_COMPONENT_DIR}/cmake/subcore_project.cmake")` in the standalone entry, pass the resulting ESP-AMP component directory:
+
+```sh
+idf.py -C subcore_project -D IDF_TARGET=esp32c6 -D ESP_AMP_COMPONENT_DIR=/absolute/path/to/maincore_project/managed_components/espressif__esp_amp build
+```
+
+Set `IDF_TARGET` to match the maincore project. The command uses ESP32-C6 as an example. The standalone project sets its own project name and retains its own `sdkconfig.defaults` and target settings, as in the separate-build example. The maincore firmware does not need to be built.
+
 ## Building ESP-AMP Projects
 
 ESP-AMP provides two different approaches to build ESP-AMP projects, unified build and separated build. They fit in different use cases.
@@ -13,7 +47,7 @@ ESP-AMP provides two different approaches to build ESP-AMP projects, unified bui
 * Unified build:
   * Build both maincore and subcore firmware in a single command, ideal for collaborative development.
   * Suitable for users who are new to ESP-AMP and want to quickly get started with the framework.
-  * Easy to integrate into unit tests. For more details, refer to [README.md](test_apps/esp_amp_basic_tests/README.md) under test_apps/esp_amp_basic_tests.
+  * Easy to integrate into unit tests. For more details, refer to [README.md](../test_apps/esp_amp_basic_tests/README.md) under test_apps/esp_amp_basic_tests.
   * Embedding subcore firmware into maincore firmware is supported. Partition storage is also supported.
   * Subcore firmware OTA can be achieved via standard IDF OTA mechanism if subcore is embedded, with maincore firmware unchanged but only embedded subcore firmware updated. No special OTA mechanism is needed.
 
@@ -29,6 +63,10 @@ Before you build the subcore firmware, make sure you have gone through the follo
 2. Make sure the sdkconfig options are the same for maincore and subcore. For unified build, this is done automatically.
 3. Refer to documents [memory_layout](./memory_layout.md) and [shared_memory](./shared_memory.md) to configure memory space for maincore and subcore correctly.
 4. If you choose ESP32P4 with HP core as subcore, `CONFIG_FREERTOS_UNICORE` must be selected via sdkconfig. This is done automatically if `CONFIG_ESP_AMP_SUBCORE_TYPE_HP` is chosen.
+
+Subcore libc/compiler-runtime code and state reside in the child's configured memory regions. The child uses local syscall stubs and private libc state, without installing or borrowing a ROM syscall table. With heap support enabled, the selected libc allocator obtains memory through AMP's private `_sbrk`/`sbrk`, bounded by `_end` and `__heap_end` and configured by `CONFIG_ESP_AMP_SUBCORE_HEAP_SIZE`. It does not use ESP-IDF's maincore `heap_caps`/multi-heap allocator. See [runtime interfaces](system.md#bare-metal-runtime-interfaces) for heap requirements.
+
+P4 separately reserves 8 KiB of SRAM for CPU1's ROM/early-startup stack, including the first `memset` call before `_start` switches to the child's `__stack_top`. This region is excluded from the maincore heap and remains reserved after startup; it is neither a syscall table nor the child's application heap or stack. Check the ELF/map together with configured heap and stack sizes for the child application's footprint.
 
 ### Unified Build
 
@@ -55,7 +93,7 @@ A typical ESP-AMP project with unified build follows the structure below:
 
 * In unified build, the top-level project is the maincore project. As any other normal IDF projects, it contains a project-level `CMakeLists.txt` file, a `partitions.csv` file and a `sdkconfig.defaults` file. Subcore is an external cmake project initiated by the maincore project.
 * The `maincore` folder is indeed a renamed main component of maincore project (refer to IDF's doc [build system](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/build-system.html#renaming-main-component) for more details). Renaming it to maincore is to distinguish it from the subcore folder. The maincore component contains a component-level `CMakeLists.txt` file where `esp_amp_add_subcore_project()` function can be invoked to initiate the build process of subcore project.
-* Unlike the maincore folder, the `subcore` folder is not a component folder. Instead, it contains project-level `CMakeLists.txt` which tells CMake how to build subcore firmware. In unified build mode, the name(`SUBCORE_APP_NAME`) and the path(`SUBCORE_PROJECT_DIR`) of subcore project must be specified before `project()` in the top-level project `CMakeLists.txt` is invoked. We suggest defining these variables in the subcore config file `subcore_config.cmake` and include it in the top-level project `CMakeLists.txt`.
+* The `subcore` folder is a separate CMake project. In the unified-build example, `subcore_config.cmake` defines the application name (`SUBCORE_APP_NAME`) and source directory (`SUBCORE_PROJECT_DIR`). Include this file in the maincore project before its top-level `project()` call so the owning component can use both values when calling `esp_amp_add_subcore_project()`. It also exposes the subcore component directories needed for Kconfig processing.
 * The `common` folder contains variables to be shared between maincore and subcore application, such as sys_info id and event id.
 * In `partitions.csv`, a new entry is created to store subcore firmware. Make sure the type and subtype defined here matches the parameters `TYPE` and `SUBTYPE` of `esp_amp_add_subcore_project()` function.
 * The maincore firmware is generated under `build` folder. The subcore firmware is generated under `build/subcore` folder.
@@ -109,7 +147,11 @@ esp_amp_add_subcore_project(app_name project_dir [EMBED] [PARTITION] [TYPE type]
 * `PARTITION` is an optional parameter. If this parameter is specified, the subcore firmware will be downloaded into the partition specified by this parameter.
 * `TYPE` and `SUBTYPE` are single value parameters. If `PARTITION` is specified, the subcore firmware will be downloaded into the partition specified by the partition table entry with type `TYPE` and subtype `SUBTYPE`.
 
-We suggest creating a subcore config file `subcore_config.cmake` under subcore project folder, with two variables `SUBCORE_APP_NAME` and `SUBCORE_PROJECT_DIR` defined inside. Manually include it in the top-level project `CMakeLists.txt` before `project()` to make them globally available in the entire project. This way, when calling `esp_amp_add_subcore_project()` function in maincore project, `SUBCORE_APP_NAME` and `SUBCORE_PROJECT_DIR` can be used to specify the subcore project name and path.
+Any owning IDF component can call this function. The arguments may use the shared `SUBCORE_APP_NAME` and `SUBCORE_PROJECT_DIR` values or be supplied directly. The function passes the application name to the child as `SUBCORE_APP_NAME` for `project(${SUBCORE_APP_NAME})`; the project directory becomes the external build's `SOURCE_DIR`. The application's `subcore_config.cmake` shares configuration values; the framework's `cmake/subcore_project.cmake` is the child build entry.
+
+### Migrating from `ESP_AMP_PATH`
+
+Declare the dependency in the owning component's manifest and replace `${ESP_AMP_PATH}/components/esp_amp/cmake/subcore_project.cmake` with `${ESP_AMP_COMPONENT_DIR}/cmake/subcore_project.cmake`. Remove the old repository-root path overrides; they are no longer used. Unified build supplies `ESP_AMP_COMPONENT_DIR` automatically. For standalone builds, use an available component as described in [Component discovery](#component-discovery). The `esp_amp_add_subcore_project()` arguments and EMBED/PARTITION modes are unchanged.
 
 ### Configure Subcore Component
 

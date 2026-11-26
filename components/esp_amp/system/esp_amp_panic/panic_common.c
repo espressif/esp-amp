@@ -13,7 +13,7 @@
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
 #if IS_MAIN_CORE
-#include "esp_rom_uart.h"
+#include <stdio.h>
 #endif
 
 esp_amp_subcore_panic_dump_t *g_esp_amp_subcore_panic_dump = (esp_amp_subcore_panic_dump_t *)ESP_AMP_HP_SHARED_MEM_END;
@@ -63,8 +63,10 @@ static const char *reason[] = {
 
 static void subcore_panic_print_char(const char c)
 {
-#if IS_MAIN_CORE
-    esp_rom_output_tx_one_char(c);
+#if CONFIG_ESP_CONSOLE_NONE
+    return;
+#elif IS_MAIN_CORE
+    fputc(c, stdout);
 #else
     extern void subcore_uart_putchar(char c);
     subcore_uart_putchar(c);
@@ -120,10 +122,10 @@ static void subcore_panic_print_stack(void)
 #if CONFIG_ESP_AMP_SUBCORE_TYPE_HP_CORE
 static void subcore_panic_print_extra_regs(void)
 {
-    RvExtraExcFrame *exframe = (RvExtraExcFrame *)(g_esp_amp_subcore_panic_dump->register_dump + sizeof(RvExcFrame));
+    RvExtraExcFrame *exframe = (RvExtraExcFrame *)((char *)g_esp_amp_subcore_panic_dump->register_dump + sizeof(RvExcFrame));
 
     subcore_panic_print_str("\n");
-    uint32_t* frame_ints = (uint32_t*)(&exframe);
+    uint32_t *frame_ints = (uint32_t *)exframe;
     for (int x = 0; x < DIM(extra_desc); x++) {
         if (extra_desc[x][0] != 0) {
             const int not_last = (x + 1) % 4;

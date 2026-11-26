@@ -5,30 +5,30 @@ set(includes "")
 set(priv_includes "")
 
 set(srcs_common
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_sys_info.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_sw_intr.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_queue.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_rpmsg.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/esp_amp_utils.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/rpc/esp_amp_rpc_client.c"
-    "${ESP_AMP_PATH}/components/esp_amp/src/rpc/esp_amp_rpc_server.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_sys_info.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_sw_intr.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_queue.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_rpmsg.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_utils.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/rpc/esp_amp_rpc_client.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/rpc/esp_amp_rpc_server.c"
 
-    "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_print.c"
-    "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_service.c"
-    "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_panic/panic_common.c"
-    "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_system.c"
+    "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_print.c"
+    "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_service.c"
+    "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_panic/panic_common.c"
+    "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_system.c"
 )
 
 set(includes_common
-    "${ESP_AMP_PATH}/components/esp_amp/include"
-    "${ESP_AMP_PATH}/components/esp_amp/port/include"
-    "${ESP_AMP_PATH}/components/esp_amp/system/include"
+    "${CMAKE_CURRENT_LIST_DIR}/include"
+    "${CMAKE_CURRENT_LIST_DIR}/port/include"
+    "${CMAKE_CURRENT_LIST_DIR}/system/include"
 )
 
 set(priv_includes_common
-    "${ESP_AMP_PATH}/components/esp_amp/priv_include"
-    "${ESP_AMP_PATH}/components/esp_amp/system/priv_include"
+    "${CMAKE_CURRENT_LIST_DIR}/priv_include"
+    "${CMAKE_CURRENT_LIST_DIR}/system/priv_include"
 )
 
 if(BOOTLOADER_BUILD)
@@ -37,31 +37,41 @@ if(BOOTLOADER_BUILD)
 
     list(APPEND srcs
         ${srcs_common}
-        "${ESP_AMP_PATH}/components/esp_amp/src/event/baremetal/esp_amp_event.c"
-        "${ESP_AMP_PATH}/components/esp_amp/port/env/baremetal/esp_amp_env.c"
-        "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_panic/panic_subcore.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/event/baremetal/esp_amp_event.c"
+        "${CMAKE_CURRENT_LIST_DIR}/port/env/baremetal/esp_amp_env.c"
+        "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_panic/panic_subcore.c"
+        "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_stdio.c"
     )
 
     if(CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE)
         list(APPEND srcs
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/lp_core/esp_amp_platform.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/lp_core/esp_amp_platform.c"
         )
     else()
         list(APPEND srcs
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/sw_intr/intmtx/esp_amp_platform_sw_intr.c"
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/hp_core/esp_amp_platform.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/intmtx/esp_amp_platform_sw_intr.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/hp_core/esp_amp_platform.c"
         )
     endif()
 
     if(CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE)
         list(APPEND srcs
-            "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_pm.c"
+            "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_pm.c"
         )
     endif()
 
 
     list(APPEND reqs soc hal esp_app_format)
+    if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+        list(APPEND reqs esptool_py esp_hal_uart)
+        if(IDF_TARGET STREQUAL "esp32p4")
+            list(APPEND reqs esp_hal_mspi esp_hal_usb)
+            if(EXISTS "${IDF_PATH}/components/esp_hal_systimer/CMakeLists.txt")
+                list(APPEND reqs esp_hal_systimer)
+            endif()
+        endif()
+    endif()
 
     if(IDF_TARGET STREQUAL "esp32c6" OR IDF_TARGET STREQUAL "esp32c5")
         list(APPEND reqs ulp esp_pm)
@@ -74,6 +84,52 @@ if(BOOTLOADER_BUILD)
         PRIV_INCLUDE_DIRS ${priv_includes}
         REQUIRES ${reqs}
     )
+
+    if(CONFIG_COMPILER_HIDE_PATHS_MACROS)
+        # The component is outside the child project, so IDF's project-prefix
+        # map does not cover its assertion strings. Keep debug paths intact.
+        target_compile_options(${COMPONENT_LIB} PRIVATE
+            "-fmacro-prefix-map=${CMAKE_CURRENT_LIST_DIR}=esp_amp")
+    endif()
+
+    # Configure only the child build, after its Kconfig values are available.
+    if(CONFIG_LIBC_PICOLIBC)
+        if(CONFIG_ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT)
+            set(amp_libc_format PICOLIBC_DOUBLE_PRINTF_SCANF)
+        else()
+            set(amp_libc_format PICOLIBC_LONG_LONG_PRINTF_SCANF)
+        endif()
+        idf_build_set_property(COMPILE_DEFINITIONS "${amp_libc_format}" APPEND)
+        # Picolibc's GCC specs select the matching formatter at link time too.
+        idf_build_set_property(LINK_OPTIONS "-D${amp_libc_format}" APPEND)
+    else()
+        if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+            # The parent's nano setting must not override the child policy.
+            idf_toolchain_remove_flags(LINK_OPTIONS "--?specs=.*nano\\.specs")
+        endif()
+        if(NOT CONFIG_ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT)
+            if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+                # Keep IDF's nosys ordering for otherwise unsupported syscalls.
+                get_newlib_nano_specs_path(amp_nano_specs)
+                idf_build_set_property(LINK_OPTIONS "--specs=${amp_nano_specs}" APPEND)
+            else()
+                idf_build_set_property(LINK_OPTIONS "--specs=nano.specs" APPEND)
+            endif()
+        endif()
+    endif()
+
+    if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND IDF_TARGET STREQUAL "esp32p4")
+        # P4's non-OS PMU sources use MSPI LL headers, while IDF only declares
+        # this hardware-support dependency for OS builds.
+        idf_component_get_property(amp_hw_support esp_hw_support COMPONENT_LIB)
+        idf_component_get_property(amp_mspi esp_hal_mspi COMPONENT_LIB)
+        target_link_libraries(${amp_hw_support} PRIVATE ${amp_mspi})
+    endif()
+
+    if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND CONFIG_APP_BUILD_GENERATE_BINARIES)
+        idf_build_get_property(project_name PROJECT_NAME)
+        __idf_build_binary("${project_name}.bin" "gen_subcore_binary")
+    endif()
 
     # lto
     if(CONFIG_ESP_AMP_SUBCORE_LTO_ENABLE)
@@ -103,28 +159,28 @@ else()
 
         list(APPEND srcs
             ${srcs_common}
-            "${ESP_AMP_PATH}/components/esp_amp/src/event/freertos/esp_amp_event.c"
-            "${ESP_AMP_PATH}/components/esp_amp/port/env/freertos/esp_amp_env.c"
-            "${ESP_AMP_PATH}/components/esp_amp/port/platform/hp_core/esp_amp_platform.c"
+            "${CMAKE_CURRENT_LIST_DIR}/src/event/freertos/esp_amp_event.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/env/freertos/esp_amp_env.c"
+            "${CMAKE_CURRENT_LIST_DIR}/port/platform/hp_core/esp_amp_platform.c"
 
-            "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_loader.c"
-            "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_cpu.c"
-            "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_panic/panic_maincore.c"
+            "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_loader.c"
+            "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_cpu.c"
+            "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_panic/panic_maincore.c"
         )
 
         if(CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE)
             list(APPEND srcs
-                "${ESP_AMP_PATH}/components/esp_amp/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"
+                "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"
             )
         else()
             list(APPEND srcs
-                "${ESP_AMP_PATH}/components/esp_amp/port/platform/sw_intr/intmtx/esp_amp_platform_sw_intr.c"
+                "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/intmtx/esp_amp_platform_sw_intr.c"
             )
         endif()
 
         if(CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE)
             list(APPEND srcs
-                "${ESP_AMP_PATH}/components/esp_amp/system/esp_amp_pm.c"
+                "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_pm.c"
             )
         endif()
     endif()
@@ -147,7 +203,7 @@ else()
     idf_build_get_property(project_name PROJECT_NAME)
     idf_build_get_property(python PYTHON)
     add_custom_target(check_symbols ALL
-        COMMAND ${python} ${ESP_AMP_PATH}/components/esp_amp/scripts/check_symbols.py --elf_file ${project_name}.elf
+        COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/scripts/check_symbols.py --elf_file ${project_name}.elf
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         COMMENT "Checking symbols"
         VERBATIM)

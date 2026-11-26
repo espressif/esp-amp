@@ -104,6 +104,21 @@ menu "ESP Asymmetric Multi-Processing(AMP) Framework"
     menu "ESP-AMP Subcore Toolchain Settings"
         depends on ESP_AMP_ENABLED
 
+        config ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT
+            bool "Enable floating-point libc buffer formatting"
+            default y if ESP_AMP_SUBCORE_TYPE_HP_CORE
+            default n
+            help
+                Enable floating-point conversions in the subcore's libc
+                sprintf/snprintf/vsnprintf family. Defaults to integer-only
+                formatting on LP subcores and floating-point formatting on HP
+                subcores. This does not change the maincore's libc settings or
+                AMP's limited diagnostic printf formatter.
+
+                Picolibc integer formatting retains long long support. Newlib
+                uses its existing nano variant for integer-only formatting and
+                its full variant when this option is enabled.
+
         config ESP_AMP_SUBCORE_ENABLE_HW_FPU
             bool "Enable and use hardware FPU for floating-point operations"
             depends on IDF_TARGET_ESP32P4
@@ -186,8 +201,10 @@ menu "ESP Asymmetric Multi-Processing(AMP) Framework"
                 Create a daemon task on maincore side to handle subcore requests, such as
                 subcore console output delegation, subcore panic handling, etc. Subcore
                 requests are sent to the daemon task via system-level virtqueue. This feature
-                introduces about 2 KB flash footprint, 2.5 KB heap usage on maincore firmware
-                and 2 KB consumption in shared memory region.
+                uses a 2 KiB static maincore task stack plus the FreeRTOS task control
+                block and service state. The shared queue uses 2 KiB packet storage
+                plus descriptors and metadata. Flash usage depends on the SDK and
+                linked console backend; check the application ELF/map.
 
         config ESP_AMP_ROUTE_SUBCORE_PRINT
             bool "Route subcore print to maincore console via supplicant"

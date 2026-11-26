@@ -1,0 +1,2 @@
+# Exercise the subcore allocator failure contract without a heap reservation.
+# CONFIG_ESP_AMP_SUBCORE_ENABLE_HEAP is not set

@@ -1,9 +1,25 @@
+get_filename_component(_esp_amp_component_dir "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+
 if(NOT DEFINED IDF_PATH)
     set(IDF_PATH $ENV{IDF_PATH})
 endif()
 
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET $ENV{IDF_TARGET})
+endif()
+
+include("${IDF_PATH}/tools/cmake/version.cmake")
+if(IDF_VERSION_MAJOR LESS 6 AND DEFINED CMAKE_EXE_LINKER_FLAGS)
+    # Older AMP toolchains cached nano.specs here. Formatting is now selected
+    # after Kconfig, so remove only that legacy token on incremental builds.
+    string(REGEX REPLACE "(^|[ \t])--?specs=nano\\.specs([ \t]|$)" "\\1\\2"
+        CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}" CACHE STRING "Linker Base Flags" FORCE)
+endif()
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    set(esp_amp_libc esp_libc)
+else()
+    set(esp_amp_libc newlib)
 endif()
 
 ## set bootloader build components
@@ -21,13 +37,18 @@ set(COMPONENTS bootloader
                micro-ecc
                main
                efuse
-               newlib CACHE STRING "" FORCE)
-set(common_req log esp_rom esp_common esp_hw_support newlib esptool_py hal CACHE STRING "" FORCE)
+               ${esp_amp_libc} CACHE STRING "" FORCE)
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    list(APPEND COMPONENTS esp_hal_security esp_stdio)
+    set(common_req log esp_rom esp_common esp_hw_support ${esp_amp_libc})
+else()
+    set(common_req log esp_rom esp_common esp_hw_support newlib esptool_py hal)
+endif()
 
 list(APPEND EXTRA_COMPONENT_DIRS
     ${IDF_PATH}/components/bootloader/subproject/components
-    ${ESP_AMP_PATH}/components/esp_amp/idf_stub
-    ${ESP_AMP_PATH}/components/esp_amp
+    ${_esp_amp_component_dir}/idf_stub
+    ${_esp_amp_component_dir}
 )
 
 # Include sdkconfig.h derived from the parent build.
@@ -42,7 +63,12 @@ else()
     message(FATAL_ERROR "${IDF_TARGET} is not supported by esp-amp!")
 endif()
 
-set(TOOLCHAIN_FLAG ${ESP_AMP_PATH}/components/esp_amp/cmake/${IDF_TARGET}/toolchain-${TOOLCHAIN_FLAG_SUFFIX}.cmake CACHE PATH "" FORCE)
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    # IDF owns the ISA/revision and libc flags, including 6.1 response files.
+    set(TOOLCHAIN_FLAG "${IDF_PATH}/tools/cmake/toolchain-${IDF_TARGET}.cmake" CACHE PATH "" FORCE)
+else()
+    set(TOOLCHAIN_FLAG ${_esp_amp_component_dir}/cmake/${IDF_TARGET}/toolchain-${TOOLCHAIN_FLAG_SUFFIX}.cmake CACHE PATH "" FORCE)
+endif()
 set(CMAKE_TOOLCHAIN_FILE ${TOOLCHAIN_FLAG} CACHE PATH "" FORCE)
 set(BOOTLOADER_BUILD 1 CACHE BOOL "" FORCE)
 set(NON_OS_BUILD 1 CACHE BOOL "" FORCE)
@@ -67,6 +93,7 @@ idf_build_set_property(LINK_OPTIONS "-Wl,--gc-sections" APPEND)
 # wrapper functions for printf
 idf_build_set_property(COMPILE_OPTIONS "-fno-builtin-printf" APPEND)
 idf_build_set_property(COMPILE_OPTIONS "-fno-builtin-putc" APPEND)
+idf_build_set_property(COMPILE_OPTIONS "-fno-builtin-fputc" APPEND)
 idf_build_set_property(COMPILE_OPTIONS "-fno-builtin-putchar" APPEND)
 idf_build_set_property(COMPILE_OPTIONS "-fno-builtin-fprintf" APPEND)
 idf_build_set_property(COMPILE_OPTIONS "-fno-builtin-vprintf" APPEND)
@@ -75,6 +102,7 @@ idf_build_set_property(COMPILE_OPTIONS "-fno-builtin-abort" APPEND)
 
 idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=printf" APPEND)
 idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=putc" APPEND)
+idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=fputc" APPEND)
 idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=putchar" APPEND)
 idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=fprintf" APPEND)
 idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=vprintf" APPEND)
@@ -99,7 +127,8 @@ idf_build_set_property(COMPILE_OPTIONS "-Wno-error=implicit-function-declaration
 ## set target specific flags
 if(IDF_TARGET STREQUAL "esp32c6" OR IDF_TARGET STREQUAL "esp32c5")
     idf_build_set_property(COMPILE_DEFINITIONS "IS_ULP_COCPU=1" APPEND)
-    idf_build_set_property(COMPILE_DEFINITIONS "CONFIG_ESP_CONSOLE_UART_NUM=0" APPEND)
+    idf_build_set_property(COMPILE_OPTIONS "-include" APPEND)
+    idf_build_set_property(COMPILE_OPTIONS "${_esp_amp_component_dir}/priv_include/esp_amp_lp_console_compat.h" APPEND)
 endif()
 
 if(IDF_TARGET STREQUAL "esp32p4")

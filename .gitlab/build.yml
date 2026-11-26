@@ -6,6 +6,12 @@ include: /.gitlab/template.yml
   script:
     - export IDF_TARGET=${TARGET}
     - idf.py build
+    - |
+      if [ "$TARGET" = "esp32p4" ]; then
+        python "$CI_PROJECT_DIR/.gitlab/common/check_p4_subcore_rom_symbols.py" build
+      fi
+    - idf.py merge-bin -o "$PWD/build/merged-flash.bin"
+    - python "$CI_PROJECT_DIR/.gitlab/emulator/prepare_p4_pre_rev3_rom_and_efuse.py" build
     - mv build ${RENAMED_BUILD_DIR}
 
 ._default_build_artifacts:
@@ -27,7 +33,7 @@ build (basic):
   extends:
     - ._default_build_script
     - ._default_build_artifacts
-    - .default_matrix
+    - .default_build_matrix
     - .build_template
   variables:
     TEST_DIRNAME: esp_amp_basic_tests
@@ -36,7 +42,7 @@ build (light sleep):
   extends:
     - ._default_build_script
     - ._default_build_artifacts
-    - .subcore_type_lp_matrix
+    - .subcore_type_lp_build_matrix
     - .build_template
   variables:
     TEST_DIRNAME: esp_amp_light_sleep_tests

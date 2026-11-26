@@ -27,8 +27,13 @@ _start:
     /* Set up the stack pointer */
     la      sp, __stack_top
 
+#if CONFIG_LIBC_PICOLIBC
+    la      tp, __tls_base
+#else
+    /* Newlib needs registration; Picolibc exit() walks fini_array itself. */
     la      a0, __libc_fini_array   # Register global termination functions
     call    atexit                  #  to be called upon exit
+#endif
     call    __libc_init_array       # Run global initialization functions
 
     /* Call main */

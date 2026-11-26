@@ -1,5 +1,5 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
@@ -11,13 +11,8 @@
 #include "esp_cpu.h"
 #include "rom/ets_sys.h"
 #include "esp_rom_sys.h"
-#include "esp_rom_uart.h"
 #include "hal/interrupt_clic_ll.h"
 #include "hal/crosscore_int_ll.h"
-
-
-/* rom serial port number */
-#define CONFIG_ESP_CONSOLE_ROM_SERIAL_PORT_NUM 0
 
 /* vector table */
 extern int _vector_table;
@@ -46,7 +41,6 @@ static void core_intr_matrix_clear(void)
 #endif // SOC_INT_CLIC_SUPPORTED
 }
 
-
 void subcore_startup()
 {
 
@@ -67,16 +61,9 @@ void subcore_startup()
 
     ets_set_appcpu_boot_addr(0);
 
-
     // bootloader_init_mem();
 
-#if CONFIG_ESP_CONSOLE_NONE
-    esp_rom_install_channel_putc(1, NULL);
-    esp_rom_install_channel_putc(2, NULL);
-#elif !CONFIG_ESP_CONSOLE_USB_CDC
-    esp_rom_install_uart_printf();
-    esp_rom_output_set_as_console(CONFIG_ESP_CONSOLE_ROM_SERIAL_PORT_NUM);
-#endif
+    /* Console configuration and ROM output hooks belong to maincore. */
 
     // Clear interrupt matrix for APP CPU core
     // Also set all interrupt to be vectored

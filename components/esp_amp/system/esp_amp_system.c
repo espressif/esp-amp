@@ -18,24 +18,23 @@ int esp_amp_system_init(void)
 #if CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE
     ret = esp_amp_system_pm_init();
     if (ret != 0) {
-        goto exit;
+        return ret;
     }
 #endif
 
 #if CONFIG_ESP_AMP_SYSTEM_ENABLE_SUPPLICANT
     ret = esp_amp_system_service_init();
     if (ret != 0) {
-        goto exit;
+        return ret;
     }
 #endif
 
 #if IS_MAIN_CORE
     ret = esp_amp_system_panic_init();
     if (ret != 0) {
-        goto exit;
+        return ret;
     }
 #endif
 
-exit:
     return ret;
 }

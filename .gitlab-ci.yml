@@ -1,30 +1,21 @@
+variables:
+  ESP_AMP_CI_SCOPE:
+    value: "auto"
+    options: ["auto", "full", "lto"]
+    description: "Use MR changes, or select the full or LTO matrix for a manual pipeline."
+  COMPONENT_INPUT_PATH: "components/**/{Kconfig*,sdkconfig*,*.c,*.h,*.cpp,*.S,*.lf,*.in,*.cmake,*.txt,*.yml}"
+
 stages:
-  - core
-  - extra
+  - build
+  - test
 
 workflow:
   auto_cancel:
     on_new_commit: interruptible
   rules:
-    # Rule 1: Allow manual trigger (from GitLab UI -> CI/CD -> Pipelines -> Run pipeline)
-    - if: $CI_PIPELINE_SOURCE == "web"
-      when: always
-    # Rule 2: Run on push to the default branch (e.g., 'main' or 'master')
-    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      when: always
-    # Rule 3: Run on push to a merge request (i.e., commits to the source branch of an MR)
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    # Rule 4: Prevent duplicate pipelines for MRs if you have branch pipelines AND MR pipelines.
-    # This rule says: if it's a push event AND there's an open merge request for this commit's branch,
-    # don't run a branch pipeline (as an MR pipeline will run instead from rule 3).
-    - if: $CI_PIPELINE_SOURCE == "push" && $CI_OPEN_MERGE_REQUESTS
-      when: never
-    # Rule 5: Default to not running for other push events to branches (unless explicitly covered above)
-    # This avoids running for every feature branch push unless it's part of an MR or the default branch.
-    # If you want all branch pushes to trigger, remove this or change to 'when: always'
-    - if: $CI_PIPELINE_SOURCE == "push"
-      when: never
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $ESP_AMP_CI_SCOPE =~ /^(full|lto)$/
+    - if: $ESP_AMP_CI_SCOPE == "auto" && $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $ESP_AMP_CI_SCOPE == "auto" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 include:
   - local: "/.gitlab/build.yml"

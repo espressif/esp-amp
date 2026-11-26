@@ -16,66 +16,83 @@
 
 # --- Trigger ------------------------------------------------------------------
 
-._core_trigger:
+._full_run:
   rules:
-    - if: $CI_MERGE_REQUEST_ID || $CI_COMMIT_BRANCH
-      changes:
-        compare_to: refs/heads/main
-        paths:
-          - .gitlab/**/*.yml
-          - .gitlab-ci.yml
-          - components/**/*
-          - $JOB_SPECIFIC_PATH
+    - if: $ESP_AMP_CI_SCOPE == "full"
+    - if: $ESP_AMP_CI_SCOPE == "auto" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-._extra_trigger:
+# Build jobs and their runtime consumers use the same inputs so matching artifacts exist.
+._test_trigger:
   rules:
-    - if: $CI_MERGE_REQUEST_ID || $CI_COMMIT_BRANCH
+    - !reference [._full_run, rules]
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
-        compare_to: refs/heads/main
         paths:
-          - .gitlab/**/*.yml
+          - .gitlab/{build,test,template}.yml
+          - .gitlab/emulator/**/*.py
+          - .gitlab/common/**/*.py
+          - .gitlab/hardware/**/*.sh
           - .gitlab-ci.yml
-          - components/**/*
-          - $JOB_SPECIFIC_PATH
-      when: manual
-      allow_failure: true
+          - $COMPONENT_INPUT_PATH
+          - test_apps/pyproject.toml
+          - test_apps/uv.lock
+          - test_apps/$TEST_DIRNAME/**/{Kconfig*,sdkconfig*,*.c,*.h,*.cpp,*.S,*.lf,*.in,*.cmake,*.txt,*.yml,*.csv,*.py,*.ini}
+
+._example_trigger:
+  rules:
+    - !reference [._full_run, rules]
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        paths:
+          - .gitlab/{extra,template}.yml
+          - .gitlab-ci.yml
+          - $COMPONENT_INPUT_PATH
+          - examples/$EXAMPLE_DIRNAME/**/{Kconfig*,sdkconfig*,*.c,*.h,*.cpp,*.S,*.lf,*.in,*.cmake,*.txt,*.yml,*.csv}
 
 # --- Matrices -----------------------------------------------------------------
 
 .default_matrix:
   parallel:
     matrix:
-      - IDF_VER: ["release-v5.3"]
+      - IDF_VER: ["release-v5.3", "release-v5.4", "release-v5.5", "release-v6.0", "release-v6.1"]
         TARGET: ["esp32c6", "esp32p4"]
-      - IDF_VER: ["release-v5.4"]
-        TARGET: ["esp32c6", "esp32p4"]
-      - IDF_VER: ["release-v5.5"]
-        TARGET: ["esp32c6", "esp32p4", "esp32c5"]
   interruptible: true
 
 .subcore_type_lp_matrix:
   parallel:
     matrix:
-      - IDF_VER: ["release-v5.3"]
+      - IDF_VER: ["release-v5.3", "release-v5.4", "release-v5.5", "release-v6.0", "release-v6.1"]
         TARGET: ["esp32c6"]
-      - IDF_VER: ["release-v5.4"]
+  interruptible: true
+
+.default_build_matrix:
+  parallel:
+    matrix:
+      - IDF_VER: ["release-v5.3", "release-v5.4"]
+        TARGET: ["esp32c6", "esp32p4"]
+      - IDF_VER: ["release-v5.5", "release-v6.0", "release-v6.1"]
+        TARGET: ["esp32c5", "esp32c6", "esp32p4"]
+  interruptible: true
+
+.subcore_type_lp_build_matrix:
+  parallel:
+    matrix:
+      - IDF_VER: ["release-v5.3", "release-v5.4"]
         TARGET: ["esp32c6"]
-      - IDF_VER: ["release-v5.5"]
-        TARGET: ["esp32c6", "esp32c5"]
+      - IDF_VER: ["release-v5.5", "release-v6.0", "release-v6.1"]
+        TARGET: ["esp32c5", "esp32c6"]
   interruptible: true
 
 # --- Build --------------------------------------------------------------------
 
 .build_template:
   extends:
-    - ._core_trigger
+    - ._test_trigger
     - ._ccache
-  stage: core
+  stage: build
   tags:
-    - builder
+    - esp-amp-local-docker
   image: espressif/idf:${IDF_VER}
-  variables:
-    JOB_SPECIFIC_PATH: test_apps/${TEST_DIRNAME}/**/*
   before_script:
     - echo "Building application ${APP_PROJECT_NAME} for target ${TARGET} in ${TEST_DIRNAME} with IDF ${IDF_VER}"
     - ccache --zero-stats
@@ -88,14 +105,12 @@
 
 .test_template:
   extends:
-    - ._core_trigger
-  stage: core
+    - ._test_trigger
+  stage: test
   tags:
-    - tester
+    - esp-amp-local-docker
   image: ghcr.io/astral-sh/uv:${UV_VERSION}-python${PYTHON_VERSION}-${BASE_LAYER}
   variables:
-    JOB_SPECIFIC_PATH: test_apps/${TEST_DIRNAME}/**/*
-
     UV_VERSION: 0.7.20
     PYTHON_VERSION: "3.12"
     BASE_LAYER: bookworm-slim
@@ -108,7 +123,6 @@
       paths:
         - ${UV_CACHE_DIR}
       policy: pull-push
-  resource_group: ${TARGET}
   before_script:
     - echo "Testing application for target ${TARGET} in ${TEST_DIRNAME} with IDF ${IDF_VER}"
     - cd test_apps
@@ -121,15 +135,13 @@
 
 .example_template:
   extends:
-    - ._extra_trigger
+    - ._example_trigger
     - ._ccache
-  stage: extra
+  stage: build
   tags:
-    - builder
-  dependencies: []
+    - esp-amp-local-docker
+  needs: []
   image: espressif/idf:${IDF_VER}
-  variables:
-    JOB_SPECIFIC_PATH: examples/${EXAMPLE_DIRNAME}/**/*
   before_script:
     - echo "Building example ${EXAMPLE_DIRNAME} for target ${TARGET} with IDF ${IDF_VER}"
     - ccache --zero-stats

@@ -2,16 +2,15 @@ cmake_minimum_required(VERSION 3.16)
 
 list(PREPEND SDKCONFIG_DEFAULTS "$ENV{IDF_PATH}/tools/test_apps/configs/sdkconfig.debug_helpers" "sdkconfig.defaults")
 
-if(DEFINED ENV{ESP_AMP_PATH})
-  set(ESP_AMP_PATH $ENV{ESP_AMP_PATH})
+if(EXISTS "$ENV{IDF_PATH}/tools/test_apps/components/test_utils")
+    set(esp_amp_test_components_dir "$ENV{IDF_PATH}/tools/test_apps/components")
 else()
-  set(ESP_AMP_PATH ${CMAKE_CURRENT_LIST_DIR}/../..)
-endif(DEFINED ENV{ESP_AMP_PATH})
+    set(esp_amp_test_components_dir "$ENV{IDF_PATH}/tools/unit-test-app/components")
+endif()
 
-set(EXTRA_COMPONENT_DIRS
-    "$ENV{IDF_PATH}/tools/unit-test-app/components"
+list(APPEND EXTRA_COMPONENT_DIRS
+    "${esp_amp_test_components_dir}"
     ${CMAKE_CURRENT_LIST_DIR}/maincore
-    ${ESP_AMP_PATH}/components
 )
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

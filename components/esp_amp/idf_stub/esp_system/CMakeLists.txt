@@ -2,11 +2,19 @@ set(srcs
     "syscalls.c"
 )
 
+if(CONFIG_LIBC_PICOLIBC)
+    # The non-OS libc component is header-only. Keep errno in the child's TLS
+    # and provide the accessor selected by IDF's Picolibc toolchain flags.
+    list(APPEND srcs "${IDF_PATH}/components/esp_libc/src/picolibc/errno.c")
+endif()
+
 if(CONFIG_ESP_AMP_SUBCORE_USE_ARITH64)
     list(APPEND srcs "arith64.c")
 endif()
 
+set(esp_amp_system_priv_includes "${CMAKE_CURRENT_LIST_DIR}/../../priv_include")
 if(IDF_TARGET STREQUAL "esp32p4")
+    list(APPEND esp_amp_system_priv_includes "${IDF_PATH}/components/riscv")
     list(APPEND srcs
         "port/soc/esp32p4/portasm.S"
         "port/soc/esp32p4/start.S"
@@ -16,15 +24,21 @@ if(IDF_TARGET STREQUAL "esp32p4")
         "${IDF_PATH}/components/riscv/interrupt_clic.c"
         "${IDF_PATH}/components/riscv/interrupt.c"
         "${IDF_PATH}/components/riscv/vectors_clic.S"
-        "${IDF_PATH}/components/riscv/vectors.S"
+        "port/soc/esp32p4/vectors_baremetal.S"
         "${IDF_PATH}/components/esp_system/port/arch/riscv/esp_ipc_isr_handler.S"
     )
 endif()
 
+set(esp_amp_linker_fragments "app.lf")
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE AND CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE)
+    list(APPEND esp_amp_linker_fragments "lp_idf6.lf")
+endif()
+
 idf_component_register(
     SRCS ${srcs}
+    PRIV_INCLUDE_DIRS ${esp_amp_system_priv_includes}
     REQUIRES hal riscv esp_rom
-    LDFRAGMENTS "app.lf"
+    LDFRAGMENTS ${esp_amp_linker_fragments}
 )
 
 include(${CMAKE_CURRENT_LIST_DIR}/ld/ld.cmake)

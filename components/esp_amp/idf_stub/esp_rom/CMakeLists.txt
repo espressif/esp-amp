@@ -23,13 +23,21 @@ function(rom_linker_script name)
 endfunction()
 
 if(IDF_TARGET STREQUAL "esp32p4")
-    target_linker_script(${COMPONENT_LIB} INTERFACE ${IDF_PATH}/components/esp_rom/${IDF_TARGET}/ld/${IDF_TARGET}.rom.ld)
+    # IDF renamed the P4 ROM scripts when rev 3 became the default. Select the
+    # same ROM revision as the main application, including on older IDF releases.
+    set(rom_revision "")
+    set(rom_dir "${IDF_PATH}/components/esp_rom/${IDF_TARGET}/ld")
+    if(EXISTS "${rom_dir}/${IDF_TARGET}.rom.eco0_4.ld")
+        if(CONFIG_ESP32P4_SELECTS_REV_LESS_V3)
+            set(rom_revision "eco0_4.")
+        endif()
+    elseif(EXISTS "${rom_dir}/${IDF_TARGET}.rom.eco5.ld" AND NOT CONFIG_ESP32P4_SELECTS_REV_LESS_V3)
+        set(rom_revision "eco5.")
+    endif()
+    target_linker_script(${COMPONENT_LIB} INTERFACE "${rom_dir}/${IDF_TARGET}.rom.${rom_revision}ld")
 
     rom_linker_script("api")
-    rom_linker_script("newlib")
-    if(CONFIG_COMPILER_FLOAT_LIB_FROM_GCCLIB)
-        rom_linker_script("libgcc")
-    else()
-        rom_linker_script("rvfp")
-    endif()
+    # ROM libc and compiler helpers can call the maincore's shared syscall table,
+    # including abort from checked arithmetic. Use the toolchain implementations
+    # so the subcore owns its runtime state and error handling.
 endif()

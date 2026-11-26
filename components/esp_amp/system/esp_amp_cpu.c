@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,6 +17,12 @@ uint32_t hp_subcore_boot_addr;
 
 int esp_amp_start_subcore(void)
 {
+#if CONFIG_IDF_TARGET_ESP32P4 && defined(HP_SYS_CLKRST_REG_CORE1_WAITI_ICG_EN)
+    /* IDF unicore startup excludes CPU1 from automatic clock gating. Include
+     * it again so CPU0 entering WFI cannot gate clocks while CPU1 is running.
+     */
+    REG_SET_BIT(HP_SYS_CLKRST_CPU_WAITI_CTRL0_REG, HP_SYS_CLKRST_REG_CORE1_WAITI_ICG_EN);
+#endif
     cache_ll_writeback_all(CACHE_LL_LEVEL_INT_MEM, CACHE_TYPE_DATA, CACHE_LL_ID_ALL);
     cpu_utility_ll_unstall_cpu(1);
 #if CONFIG_IDF_TARGET_ESP32P4
