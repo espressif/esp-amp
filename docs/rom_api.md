@@ -42,7 +42,36 @@ Snapshot capture uses shared latch registers. Reads follow IDF's low/high/low re
 
 The subcore interrupt entry omits the maincore's RTOS-only PM/trace hooks. Enabling maincore PM does not give the bare-metal subcore a FreeRTOS scheduler or per-core PM state.
 
-## Subcore Runtime Initialization
+## Early Startup
+
+CPU1 executes a ROM reset prefix before entering AMP's `_start`. On first release, AMP sets bit 31 in the launch register to select CPU1's early ROM dispatch. ROM clears the marker before jumping to the SRAM address. This marker is separate from the SRAM uncached-alias address.
+
+Early dispatch skips the ROM routine that would reinitialize the shared stack guard and toggle RNG sampling after CPU0 has initialized them.
+
+For P4 HP builds, `ESP_SYSTEM_INIT_FN(esp_amp_prepare_cpu1, CORE, BIT(0), 99)` runs on CPU0 in stage `CORE` (stage number 0), priority 99. It follows the early eFuse/application-information hooks (priorities 1, 10, 20 and 21), and precedes `init_heap` (100), `esp_timer_init_nonos` (101), `init_newlib`/`init_libc` (102) and user constructors; optional hooks depend on the SDK and configuration.
+
+CPU0 publishes the bootstrap address with the early-dispatch marker before releasing CPU1. CPU1 enters a self-contained bootstrap copied to a private SRAM cache line. The bootstrap disables interrupts, restores CPU-local PMA and clears `LP_SYSTEM_REG_BOOT_ADDR_HP_CORE1_REG`, the CPU1 boot-address register, to acknowledge completion; CPU0 waits for that acknowledgement, then stalls CPU1. CPU0 allows 50 ms for launch-register publication, release and acknowledgement, returning as soon as the polling loop observes completion. If the deadline expires, CPU0 stalls CPU1, asserts its reset and disables its clock; system initialization then aborts instead of allowing an unprepared subcore to start later. The bootstrap uses no stack, TLS, allocator or maincore ELF function calls.
+
+The deadline uses CPU0's cycle counter and ROM ticks/us calibration. CPU0's startup clock is fixed during this CORE-stage wait; PM initializes later in the SECONDARY stage. Unsigned elapsed-cycle subtraction handles a 32-bit counter wrap. Invalid calibration is rejected before releasing CPU1. The wait does not depend on `esp_timer`, which initializes after this hook at CORE priority 101.
+
+The 64-byte bootstrap buffer is aligned to 64 bytes in the maincore's `.noinit` section, which is not cleared with BSS. CPU0 fills it on each startup through `CACHE_LL_L2MEM_NON_CACHE_ADDR`, bypassing the data cache. CPU1 executes the ordinary SRAM address; the copy alias does not disable CPU1 instruction fetching or prefetch. The buffer occupies a dedicated cache line.
+
+Early dispatch also bypasses ROM's `CPU_ATTR_Cacheable` setup. Before acknowledging, the bootstrap restores the ROM’s cacheable read/write/execute mapping:
+
+| CPU1-local CSR | Value | Purpose |
+| --- | --- | --- |
+| `PMAADDR15` (`0xbdf`) | `0x11ffffff` | Selects `0x40000000`–`0x4fffffff` for PMA entry 15 |
+| `PMACFG15` (`0xbcf`) | `0xc000001d` | Enables the unlocked cacheable NAPOT R/W/X mapping |
+
+PMA controls whether CPU1's ordinary SRAM accesses use the cache. Without this mapping, CPU1 can bypass the shared data cache: CPU0 may cache `ready = 0`, while CPU1 writes `ready = 1` directly to SRAM, leaving CPU0 reading zero. Restoring the cacheable mapping makes both CPUs use the shared data cache for these accesses. AMP's memory ordering and synchronization are still required. Subcore startup enables branch prediction before `main`.
+
+CPU0 completes the bootstrap copy and executes a memory fence before releasing CPU1. CPU1 then waits while CPU0 finishes initialization. Before the application starts, CPU0 writes back the loaded image and CPU1 executes `fence.i` before jumping to its entry point.
+
+`esp_amp_load_sub` loads the application later. `esp_amp_start_subcore` publishes its entry and unstalls the prepared CPU1 without resetting it or running ROM startup again. Start rejects an asserted CPU1 reset or disabled CPU1 clock.
+
+**External CPU1 reset/clock-control changes are unsupported. These checks cannot detect a reset pulse that has already been deasserted. An uncoordinated CPU1 reset makes maincore/shared ROM state untrusted; restart the whole CPU system rather than attempting a CPU1-only reload.**
+
+The loader reserves the revision-selected CPU1 ROM/early-startup stack, currently 8 KiB, against maincore heap reuse. The bootstrap's small SRAM copy is separate from the loaded application image and the subcore application stack. The early-stack reservation is still required because the subcore initially inherits the ROM stack; it is a capacity reservation, not a measured peak-stack value.
 
 After ROM transfers control to AMP, [the P4 entry code](../components/esp_amp/idf_stub/esp_system/port/soc/esp32p4/start.S) performs the following sequence:
 

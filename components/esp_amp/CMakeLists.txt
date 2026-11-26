@@ -168,6 +168,10 @@ else()
             "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_panic/panic_maincore.c"
         )
 
+        if(IDF_TARGET STREQUAL "esp32p4" AND CONFIG_ESP_AMP_SUBCORE_TYPE_HP_CORE)
+            list(APPEND srcs "${CMAKE_CURRENT_LIST_DIR}/system/esp_amp_cpu1_bootstrap.S")
+        endif()
+
         if(CONFIG_ESP_AMP_SUBCORE_TYPE_LP_CORE)
             list(APPEND srcs
                 "${CMAKE_CURRENT_LIST_DIR}/port/platform/sw_intr/pmu/esp_amp_platform_sw_intr.c"

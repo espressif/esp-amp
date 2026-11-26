@@ -40,6 +40,20 @@ static uint32_t *ulp_base_address = RTC_SLOW_MEM;
 
 const static char *TAG = "esp-amp-loader";
 
+#if CONFIG_IDF_TARGET_ESP32P4 && CONFIG_ESP_AMP_SUBCORE_TYPE_HP_CORE
+/* CPU1 completes ROM startup early, then inherits this stack at application
+ * entry until _start switches sp. Keep it out of the heap through that handoff,
+ * including the first C call in _start. It sits immediately above CPU0's stack.
+ */
+#if defined(SOC_ROM_STACK_START_REV2) && !CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+#define ESP_AMP_CPU1_ROM_STACK_BOTTOM SOC_ROM_STACK_START_REV2
+#else
+#define ESP_AMP_CPU1_ROM_STACK_BOTTOM SOC_ROM_STACK_START
+#endif
+SOC_RESERVE_MEMORY_REGION(ESP_AMP_CPU1_ROM_STACK_BOTTOM,
+                          ESP_AMP_CPU1_ROM_STACK_BOTTOM + SOC_ROM_STACK_SIZE, subcore_rom_stack);
+#endif
+
 #if !CONFIG_ESP_AMP_SUBCORE_BUILD_TYPE_PURE_RTC_RAM_APP
 SOC_RESERVE_MEMORY_REGION((intptr_t)(SUBCORE_USE_HP_MEM_START), (intptr_t)(SUBCORE_USE_HP_MEM_END), subcore_use);
 
