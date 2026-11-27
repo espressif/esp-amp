@@ -22,6 +22,7 @@
 #endif
 
 extern const uint8_t subcore_test_libc_bin_start[] asm("_binary_subcore_test_libc_bin_start");
+extern const uint8_t subcore_test_libc_bin_end[] asm("_binary_subcore_test_libc_bin_end");
 
 static libc_test_state_t *prepare_libc(unsigned mode)
 {
@@ -46,7 +47,8 @@ static libc_test_state_t *prepare_libc(unsigned mode)
 static libc_test_state_t *start_libc(unsigned mode)
 {
     libc_test_state_t *state = prepare_libc(mode);
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_test_libc_bin_start));
+    size_t image_size = (uintptr_t)subcore_test_libc_bin_end - (uintptr_t)subcore_test_libc_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_test_libc_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
     return state;
 }
@@ -138,7 +140,8 @@ TEST_CASE("unsupported syscalls on subcore", "[esp_amp]")
     struct _reent *forwarded = (syscall_table_ptr->__getreent)();
     bool forwarding_ok = forwarded != NULL && forwarded == (original_rom_table->__getreent)();
 #endif
-    esp_err_t loaded = esp_amp_load_sub(subcore_test_libc_bin_start);
+    size_t image_size = (uintptr_t)subcore_test_libc_bin_end - (uintptr_t)subcore_test_libc_bin_start;
+    esp_err_t loaded = esp_amp_load_subcore_image_from_buffer(subcore_test_libc_bin_start, image_size);
     int started = -1;
     uint32_t events = 0;
     if (loaded == ESP_OK) {

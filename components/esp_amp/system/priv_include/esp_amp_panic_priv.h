@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -12,6 +12,14 @@
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+#if !defined(__ASSEMBLER__) && IS_MAIN_CORE && CONFIG_ESP_AMP_SUBCORE_RELOAD
+/* Record a published panic whose ISR did not run before stop. */
+void esp_amp_panic_record_pending(void);
+
+/* Forget the last subcore panic while the subcore is held and AMP SWI is masked. */
+void esp_amp_panic_clear_record(void);
 #endif
 
 #if CONFIG_ESP_AMP_SUBCORE_TYPE_HP_CORE

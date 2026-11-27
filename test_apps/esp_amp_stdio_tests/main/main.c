@@ -16,9 +16,10 @@
 #include "test_protocol.h"
 
 extern const uint8_t subcore_stdio_console_bin_start[] asm("_binary_subcore_stdio_console_bin_start");
+extern const uint8_t subcore_stdio_console_bin_end[] asm("_binary_subcore_stdio_console_bin_end");
 
 /* This explicit test channel remains usable with the product console disabled.
- * It does not use printf, ROM printf hooks, or the child output implementation.
+ * It does not use printf, ROM printf hooks, or the subcore output implementation.
  */
 static void control_init(void)
 {
@@ -77,7 +78,7 @@ static int control_read(void)
 static volatile unsigned hook_count;
 static volatile bool wrong_hook_core;
 
-static void parent_rom_putc(char c)
+static void maincore_rom_putc(char c)
 {
     hook_count++;
     wrong_hook_core |= esp_amp_platform_get_core_id() != 0;
@@ -103,9 +104,10 @@ void app_main(void)
     atomic_init(&state->flags, 0);
     atomic_init(&state->result, 0);
 #if CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_ESP_CONSOLE_NONE
-    esp_rom_install_channel_putc(1, parent_rom_putc);
+    esp_rom_install_channel_putc(1, maincore_rom_putc);
 #endif
-    if (esp_amp_load_sub(subcore_stdio_console_bin_start) != ESP_OK || esp_amp_start_subcore() != 0) {
+    size_t image_size = (uintptr_t)subcore_stdio_console_bin_end - (uintptr_t)subcore_stdio_console_bin_start;
+    if (esp_amp_load_subcore_image_from_buffer(subcore_stdio_console_bin_start, image_size) != ESP_OK || esp_amp_start_subcore() != 0) {
         control_write("STDIO_CONTROL_FAIL\n");
         return;
     }

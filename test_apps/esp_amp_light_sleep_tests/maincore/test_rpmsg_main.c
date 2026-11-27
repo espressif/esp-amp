@@ -120,7 +120,8 @@ TEST_CASE("rpmsg poll and recieve from subcore behaves correctly during maincore
     TEST_ASSERT_NOT_EQUAL(pdFAIL, xTaskCreate(rx_task, "rpmsg_rx", 2048, (void *)&rx_ctx, tskIDLE_PRIORITY + 1, NULL));
 
     /* load and start subcore firmware */
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_rpmsg_bin_start));
+    size_t image_size = (uintptr_t)subcore_rpmsg_bin_end - (uintptr_t)subcore_rpmsg_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_rpmsg_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
 
     /* wait for subcore ready */

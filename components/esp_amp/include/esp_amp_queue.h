@@ -1,5 +1,5 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
@@ -101,6 +101,10 @@ int esp_amp_queue_alloc_try(esp_amp_queue_t *queue, void** buffer, uint16_t size
  * @retval ESP_ERR_NOT_ALLOWED      failed to free, free before receive!
  */
 int esp_amp_queue_free_try(esp_amp_queue_t *queue, void* buffer);
+
+/* Reset descriptors in existing shared storage after both users release the ring.
+ * Recreate the local queue handles on both cores to reset their cursors. */
+void esp_amp_queue_reset_buffer(const esp_amp_queue_conf_t *queue_conf);
 
 /**
  * Initialize the buffer and descriptor of virtqueue, store the virtqueue config in provided structure

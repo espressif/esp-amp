@@ -23,7 +23,7 @@ void app_main(void)
     /* Load firmware & start subcore */
     ESP_LOGI(TAG, "Loading subcore firmware from partition");
     const esp_partition_t *sub_partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, NULL);
-    ESP_ERROR_CHECK(esp_amp_load_sub_from_partition(sub_partition));
+    ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_partition(sub_partition));
     ESP_ERROR_CHECK(esp_amp_start_subcore());
 
     /* Wait for subcore ready */

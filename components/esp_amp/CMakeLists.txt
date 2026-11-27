@@ -195,9 +195,14 @@ else()
         list(APPEND reqs ulp esp_pm)
     endif()
 
+    if(IDF_TARGET STREQUAL "esp32p4")
+        list(APPEND priv_reqs esp_timer)
+    endif()
+
     idf_component_register(SRCS ${srcs}
         INCLUDE_DIRS ${includes}
         PRIV_INCLUDE_DIRS ${priv_includes}
+        PRIV_REQUIRES ${priv_reqs}
         REQUIRES ${reqs})
 
     if(CONFIG_ESP_AMP_ENABLED)

@@ -97,7 +97,8 @@ TEST_CASE("queue send and recieve can work correctly with light sleep", "[esp_am
     srand(esp_timer_get_time());
 
     /* load and start subcore */
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_queue_bin_start));
+    size_t image_size = (uintptr_t)subcore_queue_bin_end - (uintptr_t)subcore_queue_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_queue_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
 
     /* wait for subcore ready */

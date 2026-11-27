@@ -34,7 +34,7 @@ Run `idf.py monitor` to see the subcore firmware is running. The output should b
 ``` shell
 I (395) app_main: Loading subcore firmware from partition
 I (405) esp-amp-loader: Reserved dram region (0x40874610 - 0x40878610) for subcore
-I (415) esp-amp-loader: Give unused reserved dram region (0x40877c5c - 0x40878610) back to main-core heap
+I (415) esp-amp-loader: Give unused reserved dram region (0x40877c5c - 0x40878610) back to maincore heap
 I (425) app_main: Subcore started successfully
 I (425) main_task: Returned from app_main()
 ```

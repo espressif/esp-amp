@@ -28,11 +28,12 @@ void app_main(void)
     /* Load firmware & start subcore */
 #if CONFIG_SUBCORE_FIRMWARE_EMBEDDED
     ESP_LOGI(TAG, "Loading subcore firmware from embedded binary");
-    ESP_ERROR_CHECK(esp_amp_load_sub(subcore_bin_start));
+    size_t image_size = (uintptr_t)subcore_bin_end - (uintptr_t)subcore_bin_start;
+    ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_buffer(subcore_bin_start, image_size));
 #else
     ESP_LOGI(TAG, "Loading subcore firmware from partition");
     const esp_partition_t *sub_partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, NULL);
-    ESP_ERROR_CHECK(esp_amp_load_sub_from_partition(sub_partition));
+    ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_partition(sub_partition));
 #endif /* CONFIG_SUBCORE_FIRMWARE_EMBED */
     ESP_ERROR_CHECK(esp_amp_start_subcore());
 

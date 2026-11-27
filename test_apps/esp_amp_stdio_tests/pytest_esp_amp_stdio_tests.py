@@ -55,5 +55,5 @@ def assert_p4_load_pc(output: str, binary_path: Path) -> None:
         elf = ELFFile(image)
         executable = [(int(section["sh_addr"]), int(section["sh_size"]))
                       for section in elf.iter_sections() if int(section["sh_flags"]) & 4]
-    # The private panic path records a load PC in the child, not a dump-buffer pointer.
+    # The private panic path records a load PC in the subcore, not a dump-buffer pointer.
     assert pc == 0 or any(start <= pc < start + size for start, size in executable), hex(pc)

@@ -62,7 +62,8 @@ TEST_CASE("maincore & subcore can trigger software interrupt to each other", "[e
 
     esp_amp_sw_intr_handler_dump();
 
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_sw_intr_bin_start));
+    size_t image_size = (uintptr_t)subcore_sw_intr_bin_end - (uintptr_t)subcore_sw_intr_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_sw_intr_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
     vTaskDelay(pdMS_TO_TICKS(1000)); /* wait for subcore to start */
 

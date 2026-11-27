@@ -90,7 +90,8 @@ TEST_CASE("sw interrupt from subcore can be handled correctly during maincore li
     esp_amp_sw_intr_handler_dump();
 
     /* load and start subcore */
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_sw_intr_bin_start));
+    size_t image_size = (uintptr_t)subcore_sw_intr_bin_end - (uintptr_t)subcore_sw_intr_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_sw_intr_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
 
     /* wait for subcore ready */

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -8,6 +8,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "sdkconfig.h"
+#include "esp_err.h"
 
 #define SYSTEM_SERVICE_ID_PRINT 0x0001
 
@@ -40,30 +42,25 @@ int esp_amp_system_service_send_request(uint16_t id, void* param, uint16_t param
 #else
 
 /**
- * @brief Receive request from subcore
- * @note can only be called in maincore
- *
- * @param id service id
- * @param param buffer pointer to the request data
- * @param param_len The length of the request data
- */
-int esp_amp_system_service_recv_request(uint16_t *id, void** param, uint16_t *param_len);
-
-/**
- * @brief Destroy a request
- * @note can only be called in maincore
- *
- * @param buf buffer pointer to the request data
- */
-int esp_amp_system_service_destroy_request(void* buf);
-
-
-/**
  * @brief Get task handle of esp amp subcore supplicant
  *
  * @note can only be called in maincore
  */
 void *esp_amp_system_get_supplicant(void);
+
+#if CONFIG_ESP_AMP_SUBCORE_RELOAD
+/* Disable new receives before stopping the subcore. Active callbacks may finish,
+ * and a recorded panic can still be reported. Does not wait. */
+void esp_amp_system_service_disable_rx(void);
+
+/* With the subcore held, AMP SWI masked and receive disabled, wait for active
+ * callbacks and discard queued packets. On timeout leave the queue intact. */
+esp_err_t esp_amp_system_service_reset_queue(void);
+
+/* Enable receive before the first start or after a successful queue reset
+ * and clearing the old panic record. The subcore stays held and AMP SWI masked. */
+void esp_amp_system_service_enable_rx(void);
+#endif
 
 #endif
 

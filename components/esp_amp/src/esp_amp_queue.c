@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -199,6 +199,24 @@ exit:
     return ret;
 }
 
+static void reset_descriptors(const esp_amp_queue_conf_t *queue_conf)
+{
+    uint8_t *buffer = queue_conf->queue_buffer;
+    for (uint16_t desc_idx = 0; desc_idx < queue_conf->queue_size; desc_idx++) {
+        queue_conf->queue_desc[desc_idx].addr = (uint32_t)buffer;
+        queue_conf->queue_desc[desc_idx].flags = 0;
+        queue_conf->queue_desc[desc_idx].len = queue_conf->max_queue_item_size;
+        buffer += queue_conf->max_queue_item_size;
+    }
+}
+
+void esp_amp_queue_reset_buffer(const esp_amp_queue_conf_t *queue_conf)
+{
+    ESP_AMP_PM_SKIP_LIGHT_SLEEP_ENTER();
+    reset_descriptors(queue_conf);
+    ESP_AMP_PM_SKIP_LIGHT_SLEEP_EXIT();
+}
+
 int esp_amp_queue_init_buffer(esp_amp_queue_conf_t *queue_conf, uint16_t queue_len, uint16_t queue_item_size,
                               esp_amp_queue_desc_t *queue_desc, void *queue_buffer)
 {
@@ -209,13 +227,7 @@ int esp_amp_queue_init_buffer(esp_amp_queue_conf_t *queue_conf, uint16_t queue_l
     queue_conf->max_queue_item_size = queue_item_size;
     queue_conf->queue_desc = queue_desc;
     queue_conf->queue_buffer = queue_buffer;
-    uint8_t *_queue_buffer = (uint8_t *)queue_buffer;
-    for (uint16_t desc_idx = 0; desc_idx < queue_conf->queue_size; desc_idx++) {
-        queue_conf->queue_desc[desc_idx].addr = (uint32_t)_queue_buffer;
-        queue_conf->queue_desc[desc_idx].flags = 0;
-        queue_conf->queue_desc[desc_idx].len = queue_item_size;
-        _queue_buffer += queue_item_size;
-    }
+    reset_descriptors(queue_conf);
 
     /* NOTE: pm lock for sys_info allocated `queue_conf` */
     ESP_AMP_PM_SKIP_LIGHT_SLEEP_EXIT();

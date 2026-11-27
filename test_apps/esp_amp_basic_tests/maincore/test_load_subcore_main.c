@@ -22,7 +22,8 @@ extern const uint8_t subcore_load_sub_test_bin_end[]   asm("_binary_subcore_test
 
 static void subcore_basic_test_subcore_init(void)
 {
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_load_sub_test_bin_start));
+    size_t image_size = (uintptr_t)subcore_load_sub_test_bin_end - (uintptr_t)subcore_load_sub_test_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_load_sub_test_bin_start, image_size));
 
     /* Run subcore */
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());

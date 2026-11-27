@@ -62,7 +62,8 @@ static void test_init(void)
     *test_bits = g_test_id_value;
 
     /* load and start subcore */
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_test_panic_bin_start));
+    size_t image_size = (uintptr_t)subcore_test_panic_bin_end - (uintptr_t)subcore_test_panic_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_test_panic_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
 
     /* wait for subcore ready */

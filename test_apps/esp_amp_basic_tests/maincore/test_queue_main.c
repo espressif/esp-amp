@@ -73,7 +73,8 @@ TEST_CASE("test queue send and recv", "[esp_amp]")
     esp_amp_sys_info_dump();
     esp_amp_sw_intr_handler_dump();
 
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_queue_bin_start));
+    size_t image_size = (uintptr_t)subcore_queue_bin_end - (uintptr_t)subcore_queue_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_queue_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
     vTaskDelay(pdMS_TO_TICKS(1000)); /* wait for subcore to start */
 

@@ -28,6 +28,7 @@ static void parent_rom_putc(char c)
 #endif
 
 extern const uint8_t subcore_test_stdio_bin_start[] asm("_binary_subcore_test_stdio_bin_start");
+extern const uint8_t subcore_test_stdio_bin_end[] asm("_binary_subcore_test_stdio_bin_end");
 
 #define EVENT_STDIO_COMPLETE (1 << 0)
 
@@ -39,7 +40,8 @@ TEST_CASE("stdio output on subcore", "[esp_amp]")
     atomic_store(&rom_hook_wrong_core, false);
     esp_rom_install_channel_putc(1, parent_rom_putc);
 #endif
-    esp_err_t load_result = esp_amp_load_sub(subcore_test_stdio_bin_start);
+    size_t image_size = (uintptr_t)subcore_test_stdio_bin_end - (uintptr_t)subcore_test_stdio_bin_start;
+    esp_err_t load_result = esp_amp_load_subcore_image_from_buffer(subcore_test_stdio_bin_start, image_size);
     int start_result = -1;
     uint32_t events = 0;
     if (load_result == ESP_OK) {

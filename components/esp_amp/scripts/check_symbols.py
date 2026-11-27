@@ -1,8 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 import argparse
 from elftools.elf.elffile import ELFFile
 import sys
 
-symbols_to_check = ["esp_amp_init", "esp_amp_start_subcore", "esp_amp_load_sub"]
+symbols_to_check = ["esp_amp_init", "esp_amp_start_subcore"]
+loader_symbols = {"esp_amp_load_subcore_image_from_buffer", "esp_amp_load_subcore_image_from_partition"}
 
 def check_symbols(elf_file_path):
     try:
@@ -17,6 +20,8 @@ def check_symbols(elf_file_path):
                         found_symbols.add(symbol.name)
 
             missing_symbols = set(symbols_to_check) - found_symbols
+            if loader_symbols.isdisjoint(found_symbols):
+                missing_symbols.add(" or ".join(sorted(loader_symbols)))
             missing_symbols_str = '\n'.join(missing_symbols)
             print(f"\033[1;33mThe following symbols are missing:\n{missing_symbols_str}\033[0m") if missing_symbols else None
 
