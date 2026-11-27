@@ -1,19 +1,16 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: CC0-1.0
  */
 
 #include <stdint.h>
-#include <stdio.h>
-
+#include <stdlib.h>
 #include "esp_amp.h"
-#include "esp_attr.h"
-#include "event.h"
-#include "sys_info.h"
 #include "esp_amp_platform.h"
+#include "sys_info.h"
 
-int notify_func(void* args)
+static int notify_receiver(void *arg)
 {
     esp_amp_sw_intr_trigger(SW_INTR_ID_VQUEUE_EXAMPLE);
     return ESP_OK;
@@ -21,27 +18,32 @@ int notify_func(void* args)
 
 int main(void)
 {
-    printf("SUB: Hello!!\r\n");
-    assert(esp_amp_init() == 0);
-    esp_amp_queue_t vq;
-
-    assert(esp_amp_queue_sub_init(&vq, notify_func, NULL, true, SYS_INFO_ID_VQUEUE_EXAMPLE) == 0);
-
-    esp_amp_event_notify(EVENT_SUBCORE_READY);
-    int idx = 0;
-
-    while (1) {
-        char *msg;
-        int ret;
-        printf("SUB: alloc status: %x\n", ret = esp_amp_queue_alloc_try(&vq, (void**)(&msg), 32));
-        printf("SUB: msg buffer ==> %p\n", msg);
-        assert(msg != NULL && ret == ESP_OK);
-        sprintf(msg, "message ==> %d\n", idx++);
-        printf("SUB: send status: %d\n", ret = esp_amp_queue_send_try(&vq, (void*)(msg), 32));
-        assert(ret == ESP_OK);
-        esp_amp_platform_delay_us(1000000);
+    /* Stage 1: Initialize AMP and attach to the TX ring allocated by the maincore. */
+    if (esp_amp_init() != ESP_OK) {
+        abort();
+    }
+    esp_amp_queue_t tx;
+    if (esp_amp_queue_sub_init(&tx, notify_receiver, NULL, true, SYS_INFO_ID_VQUEUE_EXAMPLE) != ESP_OK) {
+        abort();
     }
 
-    printf("SUB: Bye!!\r\n");
-    return 0;
+    /* Stage 2: Signal readiness after attaching so the maincore can request samples. */
+    esp_amp_event_notify(EVENT_PRODUCER_READY);
+
+    /* Stage 3: Publish one batch per request. Fill each buffer before giving it to the receiver. */
+    for (;;) {
+        if (!(esp_amp_event_wait(EVENT_COLLECT_SAMPLES, true, true, 1000) & EVENT_COLLECT_SAMPLES)) {
+            continue;
+        }
+        for (uint32_t sample = 0; sample < SAMPLES_PER_BATCH; sample++) {
+            void *data;
+            if (esp_amp_queue_alloc_try(&tx, &data, sizeof(sample)) != ESP_OK) {
+                abort();
+            }
+            *(uint32_t *)data = sample;
+            if (esp_amp_queue_send_try(&tx, data, sizeof(sample)) != ESP_OK) {
+                abort();
+            }
+        }
+    }
 }

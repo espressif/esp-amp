@@ -41,7 +41,8 @@ static void subcore_test_panic_subcore_init(void)
     atomic_uint *test_bits = (atomic_uint *)esp_amp_sys_info_alloc(SYS_INFO_ID_TEST_BITS, sizeof(uint32_t), SYS_INFO_CAP_HP);
     atomic_init(test_bits, g_test_id_value);
 
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_test_panic_bin_start));
+    size_t image_size = (uintptr_t)subcore_test_panic_bin_end - (uintptr_t)subcore_test_panic_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_test_panic_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
 
     printf("sub core loaded with firmware and running successfully\n");

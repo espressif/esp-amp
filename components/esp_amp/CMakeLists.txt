@@ -9,8 +9,10 @@ set(srcs_common
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_sys_info.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_sw_intr.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_queue.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_queue_pair.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_rpmsg.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_utils.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/rpc/esp_amp_rpc_packet.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/rpc/esp_amp_rpc_client.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/rpc/esp_amp_rpc_server.c"
 
@@ -86,13 +88,13 @@ if(BOOTLOADER_BUILD)
     )
 
     if(CONFIG_COMPILER_HIDE_PATHS_MACROS)
-        # The component is outside the child project, so IDF's project-prefix
+        # The component is outside the subcore project, so IDF's project-prefix
         # map does not cover its assertion strings. Keep debug paths intact.
         target_compile_options(${COMPONENT_LIB} PRIVATE
             "-fmacro-prefix-map=${CMAKE_CURRENT_LIST_DIR}=esp_amp")
     endif()
 
-    # Configure only the child build, after its Kconfig values are available.
+    # Configure only the subcore build, after its Kconfig values are available.
     if(CONFIG_LIBC_PICOLIBC)
         if(CONFIG_ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT)
             set(amp_libc_format PICOLIBC_DOUBLE_PRINTF_SCANF)
@@ -104,7 +106,7 @@ if(BOOTLOADER_BUILD)
         idf_build_set_property(LINK_OPTIONS "-D${amp_libc_format}" APPEND)
     else()
         if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
-            # The parent's nano setting must not override the child policy.
+            # The maincore's nano setting must not override the subcore policy.
             idf_toolchain_remove_flags(LINK_OPTIONS "--?specs=.*nano\\.specs")
         endif()
         if(NOT CONFIG_ESP_AMP_SUBCORE_LIBC_FLOAT_FORMAT)
@@ -195,9 +197,14 @@ else()
         list(APPEND reqs ulp esp_pm)
     endif()
 
+    if(IDF_TARGET STREQUAL "esp32p4")
+        list(APPEND priv_reqs esp_timer)
+    endif()
+
     idf_component_register(SRCS ${srcs}
         INCLUDE_DIRS ${includes}
         PRIV_INCLUDE_DIRS ${priv_includes}
+        PRIV_REQUIRES ${priv_reqs}
         REQUIRES ${reqs})
 
     if(CONFIG_ESP_AMP_ENABLED)

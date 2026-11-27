@@ -8,8 +8,8 @@
 
 extern "C" int main(void)
 {
-    /* The parent publishes the mode before loading/starting this image. Reading
-     * sys-info needs no child initialization and does not use the allocator.
+    /* The maincore publishes the mode before loading/starting this image. Reading
+     * sys-info needs no subcore initialization and does not use the allocator.
      */
     libc_test_state_t *state = (libc_test_state_t *)esp_amp_sys_info_get(LIBC_SYS_INFO_ID, NULL, SYS_INFO_CAP_HP);
     assert(state != NULL);

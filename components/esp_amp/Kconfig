@@ -194,6 +194,15 @@ menu "ESP Asymmetric Multi-Processing(AMP) Framework"
     menu "ESP-AMP System"
         depends on ESP_AMP_ENABLED
 
+        config ESP_AMP_SUBCORE_RELOAD
+            bool "Enable subcore cold reload"
+            depends on ESP_AMP_SUBCORE_TYPE_HP_CORE || ESP_AMP_SUBCORE_TYPE_LP_CORE
+            depends on ESP_AMP_SYSTEM_ENABLE_SUPPLICANT && !ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE
+            default n
+            help
+                Keep the full image region reserved across loads. The maincore
+                serializes lifecycle operations from one task.
+
         config ESP_AMP_SYSTEM_ENABLE_SUPPLICANT
             bool "Enable ESP-AMP subcore supplicant"
             default "n"

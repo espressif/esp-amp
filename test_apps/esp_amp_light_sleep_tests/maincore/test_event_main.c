@@ -48,7 +48,8 @@ TEST_CASE("maincore can receive subcore event during light sleep", "[esp_amp]")
     assert(esp_amp_init() == 0);
 
     /* load and start subcore */
-    ESP_ERROR_CHECK(esp_amp_load_sub(subcore_event_test_bin_start));
+    size_t image_size = (uintptr_t)subcore_event_test_bin_end - (uintptr_t)subcore_event_test_bin_start;
+    ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_buffer(subcore_event_test_bin_start, image_size));
     ESP_ERROR_CHECK(esp_amp_start_subcore());
 
     uint32_t subcore_event_bits = esp_amp_event_wait(EVENT_SUBCORE_READY, true, true, 5000);

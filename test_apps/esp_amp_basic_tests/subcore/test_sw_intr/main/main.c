@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -39,10 +39,10 @@ int main(void)
     printf("Hello!!\r\n");
 
     assert(esp_amp_init() == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_3, sw_intr_id3_handler, NULL) == 0);
+    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler, NULL, NULL) == 0);
+    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler, NULL, NULL) == 0);
+    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler, NULL, NULL) == 0);
+    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_3, sw_intr_id3_handler, NULL, NULL) == 0);
 
     while (1);
 

@@ -7,7 +7,7 @@
 #include "sdkconfig.h"
 
 /* PM options describe the parent RTOS. Its ISR hooks must not run on the
- * bare-metal child, which has no FreeRTOS scheduler or per-core PM state.
+ * bare-metal subcore, which has no FreeRTOS scheduler or per-core PM state.
  */
 #undef CONFIG_PM_ENABLE
 #undef CONFIG_PM_TRACE

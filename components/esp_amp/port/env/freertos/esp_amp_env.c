@@ -1,19 +1,20 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include "stdint.h"
+#include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_amp_env.h"
 
 /* spinlock is not used in FreeRTOS unicore mode */
-static int lock;
+static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 
-void esp_amp_env_enter_critical()
+void IRAM_ATTR esp_amp_env_enter_critical(void)
 {
     if (xPortInIsrContext()) {
         portENTER_CRITICAL_ISR(&lock);
@@ -22,7 +23,7 @@ void esp_amp_env_enter_critical()
     }
 }
 
-void esp_amp_env_exit_critical()
+void IRAM_ATTR esp_amp_env_exit_critical(void)
 {
     if (xPortInIsrContext()) {
         portEXIT_CRITICAL_ISR(&lock);

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: CC0-1.0
  */
@@ -55,26 +55,29 @@ static IRAM_ATTR int sw_intr_id2_handler_2(void *arg)
 
 void app_main(void)
 {
-    assert(esp_amp_init() == 0);
+    ESP_ERROR_CHECK(esp_amp_init());
 
     esp_amp_sw_intr_handler_dump();
 
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_1, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_2, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler_1, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler_2, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler_1, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler_2, NULL) == 0);
+    ESP_ERROR_CHECK(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_1, NULL, NULL));
+    ESP_ERROR_CHECK(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_2, NULL, NULL));
+    ESP_ERROR_CHECK(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler_1, NULL, NULL));
+    ESP_ERROR_CHECK(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler_2, NULL, NULL));
+    ESP_ERROR_CHECK(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler_1, NULL, NULL));
+    ESP_ERROR_CHECK(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler_2, NULL, NULL));
 
     esp_amp_sw_intr_handler_dump();
 
     /* Load firmware & start subcore */
     const esp_partition_t *sub_partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, NULL);
-    ESP_ERROR_CHECK(esp_amp_load_sub_from_partition(sub_partition));
+    ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_partition(sub_partition));
     ESP_ERROR_CHECK(esp_amp_start_subcore());
 
     /* wait for link up */
-    assert((esp_amp_event_wait(EVENT_SUBCORE_READY, true, true, 10000) & EVENT_SUBCORE_READY) == EVENT_SUBCORE_READY);
+    if (!(esp_amp_event_wait(EVENT_SUBCORE_READY, true, true, 10000) & EVENT_SUBCORE_READY)) {
+        ESP_LOGE(TAG, "Subcore ready timed out");
+        return;
+    }
     ESP_LOGI(TAG, "subcore linked up");
 
     while (1) {

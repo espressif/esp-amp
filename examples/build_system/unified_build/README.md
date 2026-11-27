@@ -26,12 +26,12 @@ From the output of `idf.py monitor`, you should see the following output:
 ``` shell
 I (395) app_main: Loading subcore firmware from embedded binary
 I (405) esp-amp-loader: Reserved dram region (0x40874610 - 0x40878610) for subcore
-I (415) esp-amp-loader: Give unused reserved dram region (0x40877c5c - 0x40878610) back to main-core heap
+I (415) esp-amp-loader: Give unused reserved dram region (0x40877c5c - 0x40878610) back to maincore heap
 I (425) app_main: Subcore started successfully
 I (425) main_task: Returned from app_main()
 ```
 
-The first line indicates that the subcore firmware is loaded from embedded binary or flash partition. The second and third lines indicate that the unused reserved dram region is given back to main-core heap.
+The first line indicates that the subcore firmware is loaded from embedded binary or flash partition. The second and third lines indicate that the unused reserved dram region is given back to maincore heap.
 
 The default way of placing the subcore firmware is by embedding it into maincore firmware. You can change this behavior by changing `CONFIG_SUBCORE_FIRMWARE_LOCATION` from `SUBCORE_FIRMWARE_EMBEDDED` to `SUBCORE_FIRMWARE_PARTITION` via `idf.py menuconfig`.
 
@@ -87,9 +87,9 @@ esp_amp_add_subcore_project(subcore_app_name subcore_project_dir partition_type 
 
 #### 3. load the subcore firmware at runtime
 
-In maincore firmware, load the subcore firmware at runtime by calling `esp_amp_load_sub_from_partition`. This function accepts a pointer to `esp_partition_t` as input. The `esp_partition_t` can be obtained by calling `esp_partition_find_first` function.
+In maincore firmware, load the subcore firmware at runtime by calling `esp_amp_load_subcore_image_from_partition`. This function accepts a pointer to `esp_partition_t` as input. The `esp_partition_t` can be obtained by calling `esp_partition_find_first` function.
 
 ``` c
 const esp_partition_t *sub_partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, NULL);
-ESP_ERROR_CHECK(esp_amp_load_sub_from_partition(sub_partition));
+ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_partition(sub_partition));
 ```

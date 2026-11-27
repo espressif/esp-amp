@@ -20,21 +20,30 @@ Similar to `TCP/IP` communication, RPMsg also has concepts of device (processor)
 
 ### Workflow and Data Sending
 
-#### 1. Send data without copy
+#### 1. Send data with copy
 
-Thanks to the nature of shared memory, sending data using rpmsg without copy is possible and recommended. To achieve this, `esp_amp_rpmsg_create_message()` should be firstly called by the **sender**, which will reserve one rpmsg buffer internally and return its pointer. After successfully getting the buffer pointer, in-place read/write can be performed. When everything is done, `esp_amp_rpmsg_send_nocopy()` can be invoked to send this exact rpmsg buffer to the other side. Note, these two APIs should always be called in pair. Otherwise, undefined behavior or buffer leak (similar to memory leak) can happen. The procedure is shown as the following figure:
+Use `esp_amp_rpmsg_send()` for ordinary application messages. Prepare the message in task-owned memory and pass it to the send call, as with a conventional UDP socket. A task paused while preparing its data holds no shared TX slot.
 
-![image](./imgs/rpmsg_api_flow.png)
+#### 2. Send data without copy
 
-For more details about corresponding APIs, please refer to the **Usage** section
+When in-place construction matters, reserve a writable payload with `esp_amp_rpmsg_alloc_tx_buffer()`, fill it and publish it with `esp_amp_rpmsg_send_nocopy()`. Successful publication ends the sender's access to that payload.
 
-#### 2. Send data with copy
-
-Under some circumstances, copying and sending data in one function call is preferred. In this case, just invoke `esp_amp_rpmsg_send()` with data to be sent is enough. In other words, `esp_amp_rpmsg_send()` should be used standalone, WITHOUT calling `esp_amp_rpmsg_create_message()`. Otherwise, buffer leak(similar to memory leak) can happen. The procedure is shown as the following figure:
-
-![image](./imgs/rpmsg_copy_api_flow.png)
-
-For more details about corresponding APIs, please refer to the **Usage** section
+```mermaid
+sequenceDiagram
+    participant S as Sender
+    participant Q as Shared queue
+    participant R as Receiver
+    alt Copy-send
+        S->>Q: esp_amp_rpmsg_send (copy and publish)
+    else Zero-copy send
+        S->>Q: esp_amp_rpmsg_alloc_tx_buffer
+        Q-->>S: Writable TX payload
+        S->>S: Fill payload
+        S->>Q: esp_amp_rpmsg_send_nocopy (publish)
+    end
+    Q-->>R: Endpoint callback receives RX payload
+    R->>Q: esp_amp_rpmsg_release_rx_buffer after last read
+```
 
 ## Usage
 
@@ -42,29 +51,28 @@ The usage of APIs is nearly the same between main-core and sub-core.
 
 ### Initialization
 
-Before using the rpmsg framework APIs, initialization must be performed first. A data structure `esp_amp_rpmsg_dev_t` (defined in `src/esp_amp_rpmsg.h`) must be allocated in advance per side, whether statically or dynamically. Then, on main-core, `esp_amp_rpmsg_main_init` should be called before the sub-core can invoke `esp_amp_rpmsg_sub_init`. After initialization is done on both side, all rpmsg framework APIs can be used.
+Both cores follow the same sequence. Initialize a queue pair with two distinct SysInfo IDs and the same interrupt ID on each core. The maincore creates the rings and specifies their size. The subcore looks them up. Then bind a zero-initialized local RPMsg device to the pair. Both objects must outlive the endpoints.
 
 ```c
-/* Invoked on Main-Core */
-int esp_amp_rpmsg_main_init(esp_amp_rpmsg_dev_t* rpmsg_dev, uint16_t queue_len, uint16_t queue_item_size, bool notify, bool poll);
+static esp_amp_queue_pair_t pair;
+static esp_amp_rpmsg_dev_t dev;
 
-/* Invoked on Sub-Core*/
-int esp_amp_rpmsg_sub_init(esp_amp_rpmsg_dev_t* rpmsg_dev, bool notify, bool poll);
+const esp_amp_queue_pair_config_t config = {
+    .main_to_sub_id = SYS_INFO_RESERVED_ID_RPMSG_MAIN_TO_SUB,
+    .sub_to_main_id = SYS_INFO_RESERVED_ID_RPMSG_SUB_TO_MAIN,
+    .intr_id = SW_INTR_RESERVED_ID_RPMSG,
+    .notify = true,
+#if IS_MAIN_CORE
+    .queue_len = 8, .item_size = 64,
+#endif
+};
+ESP_ERROR_CHECK(esp_amp_queue_pair_init(&pair, &config));
+ESP_ERROR_CHECK(esp_amp_rpmsg_init(&dev, &pair));
 ```
 
-In most cases, you only need one pair of rpmsg device for inter-processor communication, since multiple endpoints can be created on a single rpmsg device. If more than one pair of rpmsg device is needed, use the following APIs to specify different `sysinfo_id` for each pair of rpmsg device.
+Use your own direction IDs for another instance. With reload support enabled, set `.reloadable = true` in the queue configuration for a pair that needs a peer handshake and ring rebuild. The maincore can send on the new ring before the subcore starts. A successful send means the message is in the ring. To receive early messages, the subcore creates the destination endpoint before polling or enabling RX interrupts. For a one-shot pair, leave the field zero. In both cases RPMsg starts in polling mode. For interrupt-driven RX, the peer sets `.notify = true` and the receiver calls `esp_amp_rpmsg_intr_enable(&dev)`. Enabling RX also delivers packets already queued. Register endpoints for unsolicited traffic before enabling delivery. A request client can join later by creating its endpoint before sending its first request. RPMsg drops incoming packets whose destination has no endpoint.
 
-``` c
-/* Invoked on Main-Core */
-int esp_amp_rpmsg_main_init_by_id(esp_amp_rpmsg_dev_t* rpmsg_dev, esp_amp_queue_t rpmsg_vqueue[], uint16_t queue_len, uint16_t queue_item_size, bool notify, bool poll, esp_amp_sys_info_id_t sysinfo_id);
-
-/* Invoked on Sub-Core*/
-int esp_amp_rpmsg_sub_init_by_id(esp_amp_rpmsg_dev_t* rpmsg_dev, esp_amp_queue_t rpmsg_vqueue[], bool notify, bool poll, esp_amp_sys_info_id_t sysinfo_id);
-```
-
-If you set `poll` to `false`(which means interrupt mechanism will be used on the setting core), the `notify` parameter MUST BE set to `true` **on the other core**, vice versa.
-
-Besides, `esp_amp_rpmsg_intr_enable` **SHOULD BE** manually invoked after initialization on the core where interrupt mechanism is used.
+The one-shot shortcuts `esp_amp_rpmsg_main_init(dev, queue_len, item_size, notify)` and `esp_amp_rpmsg_sub_init(dev, notify)` initialize both layers using the reserved IDs. The `notify` argument controls whether a send interrupts the peer. Local RX follows the same polling or interrupt sequence described above.
 
 ### Endpoint Creation and Deletion
 
@@ -85,10 +93,10 @@ Prototype of callback function `ept_rx_cb_data`, where `msg_data` is a pointer p
 **Note**: the endpoint's callback function runs in `ISR context` if inter-core interrupts configured by ESP-AMP framework are enabled for `rpmsg` on the specific core. Consequently, only those ISR-safe APIs can be invoked inside the callback function, and any blocking or time-consuming things should be avoided.
 
 ```c
-esp_amp_rpmsg_ept_t* esp_amp_rpmsg_del_endpoint(esp_amp_rpmsg_dev_t* rpmsg_device, uint16_t ept_addr);
+esp_amp_rpmsg_ept_t* esp_amp_rpmsg_delete_endpoint(esp_amp_rpmsg_dev_t* rpmsg_device, uint16_t ept_addr);
 ```
 
-Delete an endpoint with specific address. This API will return `NULL` if the endpoint with corresponding `ept_addr` doesn't exist. If successful, the pointer to the deleted endpoint data structure will be returned, which can be freed or re-used later.
+Deletion unlinks the endpoint and returns its storage, or returns `NULL` if the address was absent. Keep the storage and callback data (for example, a task inbox) alive until any callback already in progress has finished. With a separate polling task, take the same mutex around `esp_amp_rpmsg_poll()` and endpoint changes. Once deletion returns under that mutex, the owner can release its endpoint and inbox. [Dynamic client example](../examples/rpmsg_send_recv/maincore/main/app_main.c)
 
 ```c
 esp_amp_rpmsg_ept_t* esp_amp_rpmsg_rebind_endpoint(esp_amp_rpmsg_dev_t* rpmsg_device, uint16_t ept_addr, esp_amp_ept_cb_t ept_rx_cb, void* ept_rx_cb_data);
@@ -104,48 +112,43 @@ Search for an endpoint specified with `ept_addr`. This API will return `NULL` if
 
 ### Send Data
 
-#### 1. Send Data Without Copy
-
-To achieve this, the following API should be firstly called by the **sender**, which will reserve one rpmsg buffer internally and return its pointer:
+For a copy-send, pass application data directly to `esp_amp_rpmsg_send()`. To construct a message in place, borrow a TX buffer, fill it, then publish it with `esp_amp_rpmsg_send_nocopy()`. A successful send ends the local borrow.
 
 ```c
-void* esp_amp_rpmsg_create_message(esp_amp_rpmsg_dev_t* rpmsg_dev, uint32_t nbytes, uint16_t flags);
+void *payload;
+esp_err_t err = esp_amp_rpmsg_alloc_tx_buffer(dev, sizeof(request_t), &payload);
+if (err != ESP_OK) {
+    return err;
+}
+request_t *request = payload;
+request->value = value;
+err = esp_amp_rpmsg_send_nocopy(dev, endpoint, destination, payload, sizeof(*request));
+if (err == ESP_AMP_ERR_LINK_DOWN) {
+    esp_amp_rpmsg_release_tx_buffer(dev, payload);
+}
+return err;
 ```
 
-After successfully getting the buffer pointer, in-place read/write can be performed. When everything is done, the following API should be invoked to send this rpmsg buffer to the other side:
-
-```c
-int esp_amp_rpmsg_send_nocopy(esp_amp_rpmsg_dev_t* rpmsg_dev, esp_amp_rpmsg_ept_t* ept, uint16_t dst_addr, void* data, uint16_t data_len);
-```
-
-The procedure is shown in the **Design** section.
-
-#### 2. Send Data With Copy
-
-In this case, just invoke the following API with data to be sent is enough:
-
-```c
-int esp_amp_rpmsg_send(esp_amp_rpmsg_dev_t* rpmsg_dev, esp_amp_rpmsg_ept_t* ept, uint16_t dst_addr, void* data, uint16_t data_len);
-```
-
-Note, `esp_amp_rpmsg_send()` should be used standalone, WITHOUT calling `esp_amp_rpmsg_create_message()`. Otherwise, buffer leak(similar to memory leak) can happen. The procedure is shown in the **Design** section.
+If allocation returns `ESP_ERR_NOT_FOUND`, the ring has no free TX slot. If it returns `ESP_AMP_ERR_LINK_DOWN`, the managed link has closed. In either case the output pointer is NULL. Use `esp_amp_rpmsg_get_max_size()` for the largest supported payload.
 
 ### Receive and consume data
 
-The corresponding endpoint's callback function on the receiver side will be automatically invoked(by polling or interrupt handler) when the sender successfully sends the rpmsg. A pointer to the rpmsg data buffer will be provided to the callback function for reading/writing data. After finishing using the data buffer completely, the following API **MUST BE** called on this rpmsg buffer. Otherwise, buffer leak(similar to memory leak) can happen:
+The endpoint callback receives a borrowed RX payload. The callback may consume it directly or pass it to a task. The last reader calls `esp_amp_rpmsg_release_rx_buffer(dev, payload)` exactly once, including after link down.
 
-```c
-int esp_amp_rpmsg_destroy(esp_amp_rpmsg_dev_t* rpmsg_dev, void* msg_data);
-```
+### Returning a TX buffer after close
 
-**Note**: `esp_amp_rpmsg_destroy()` MUST BE called on the receiver side after completely finishing using. Invoking this API on sender side or accessing the destroyed buffer can lead to UNDEFINED BEHAVIOR!
+On an open queue, a sender that decides not to publish a borrowed buffer can return it directly with `esp_amp_rpmsg_release_tx_buffer(&dev, payload)` in either build profile. On a managed queue, closing the link rejects a zero-copy send with `ESP_AMP_ERR_LINK_DOWN` before publication. Finish writing and call `esp_amp_rpmsg_release_tx_buffer(&dev, payload)` exactly once to return that unpublished buffer. A task that receives a shutdown notification before sending can return its buffer directly after close. Where a TX notification fails after publication, ownership has already transferred. Never release a published buffer.
 
-### Deal with Buffer Overflow
-
-The buffer overflow will happen whenever the size of data to be sent(including rpmsg header) is larger than the `queue_item_size` when performing the initialization. When this happens, `esp_amp_rpmsg_create_message()` will return `NULL` pointer (i.e. refuse to allocate the rpmsg buffer whose size is expected to be larger than the maximum settings), `esp_amp_rpmsg_send_nocopy()` will return `-1` (i.e. refuse to send this rpmsg), `esp_amp_rpmsg_send()` will return `-1` (i.e. refuse to copy and send this rpmsg). In such case, the user should manage to split the data into several smaller pieces(packets) and then send them one by one. 
-
-**Note**: User should ensure either BOTH of or NONE of `esp_amp_rpmsg_create_message()` and `esp_amp_rpmsg_send_nocopy()` succeed. Otherwise, buffer leak(similar to memory leak) can happen. To achieve this, there are mainly three approaches: 1. make the size allocating (creating) the rpmsg larger or equal to the size sending the data; 2. re-send a special small message using the same rpmsg buffer which can be identified by the other side when `esp_amp_rpmsg_create_message()` succeeds while `esp_amp_rpmsg_send_nocopy()` fails; 3. use `esp_amp_rpmsg_send()`
+For example, a maincore sampling task can be paused halfway through writing a payload while its supervisor stops the subcore for OTA. The pointer stays valid. Even with every endpoint removed, RPMsg deinit returns `ESP_ERR_NOT_FINISHED` until the task returns the payload. Retry teardown after release. If the task hangs indefinitely, the same shared storage stays unavailable. A timeout may trigger application recovery, but cannot revoke the pointer. Complete any DMA that uses a payload before releasing it.
 
 ## Application Examples
 
 * [rpmsg_send_recv](../examples/rpmsg_send_recv/): demonstrates how maincore and subcore send data to each other using rpmsg.
+
+### Rebuilding a local RPMsg device
+
+Use `esp_amp_rpmsg_init(&dev, &queues)` on either core with an initialized queue pair and a zero-initialized device. Create endpoints, then call `esp_amp_rpmsg_intr_enable(&dev)` for interrupt-driven reception or use `esp_amp_rpmsg_poll(&dev)`. For a local rebuild, finish local sends, polling and borrowed buffers, remove endpoints, then call `esp_amp_rpmsg_deinit(&dev)`. Initialize the device again on the same pair and recreate its endpoints. Queued packets and ring positions survive. Applications that reuse an endpoint address must decide whether outstanding replies still belong to it.
+
+### Reloading the subcore
+
+For a pair initialized with `.reloadable = true`, on planned stop or reported panic call `esp_amp_queue_pair_close(&queues)` and wake application waiters. TX allocation, copy-send, zero-copy submit and poll then return `ESP_AMP_ERR_LINK_DOWN`. Return each borrowed RX payload with `esp_amp_rpmsg_release_rx_buffer()` and each unpublished TX payload with `esp_amp_rpmsg_release_tx_buffer()`. After users have finished and endpoints have been deleted, deinitialize RPMsg, then deinitialize the queue pair. For OTA or panic recovery, confirmed hardware stop ends subcore CPU access to the old rings. Local borrows still have to be returned. The subcore initializes its pair after it starts. The pair's ready callback confirms peer attachment for this generation. A service can announce readiness after it creates its endpoints. If a failed boot can leave a pending application ready event, check a service generation before resuming requests. [Queue pair lifecycle](queue.md#rebuilding-a-queue-pair) · [Dynamic client example](../examples/rpmsg_send_recv/maincore/main/app_main.c)

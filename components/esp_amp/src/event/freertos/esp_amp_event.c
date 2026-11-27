@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
@@ -96,7 +96,7 @@ uint32_t esp_amp_event_wait_by_id(uint16_t sysinfo_id, uint32_t bit_mask, bool c
     EventGroupHandle_t event_handle = NULL;
     portENTER_CRITICAL(&event_lock);
     for (int i = 0; i < ESP_AMP_EVENT_TABLE_LEN; i++) {
-        if (event_table[i].sysinfo_id == sysinfo_id) {
+        if (event_table[i].event_handle && event_table[i].sysinfo_id == sysinfo_id) {
             event_handle = event_table[i].event_handle;
             break;
         }
@@ -118,7 +118,7 @@ uint32_t esp_amp_event_clear_by_id(uint16_t sysinfo_id, uint32_t bit_mask)
     EventGroupHandle_t event_handle = NULL;
     portENTER_CRITICAL(&event_lock);
     for (int i = 0; i < ESP_AMP_EVENT_TABLE_LEN; i++) {
-        if (event_table[i].sysinfo_id == sysinfo_id) {
+        if (event_table[i].event_handle && event_table[i].sysinfo_id == sysinfo_id) {
             event_handle = event_table[i].event_handle;
             break;
         }
@@ -148,7 +148,7 @@ int esp_amp_event_bind_handle(uint16_t sysinfo_id, void *event_handle)
         if (event_table[i].event_handle == NULL && idx_free == ESP_AMP_EVENT_TABLE_LEN) {
             idx_free = i;
         }
-        if (event_table[i].sysinfo_id == sysinfo_id && idx_dup == ESP_AMP_EVENT_TABLE_LEN) {
+        if (event_table[i].event_handle && event_table[i].sysinfo_id == sysinfo_id && idx_dup == ESP_AMP_EVENT_TABLE_LEN) {
             idx_dup = i;
         }
     }
@@ -179,7 +179,7 @@ void esp_amp_event_unbind_handle(uint16_t sysinfo_id)
 {
     portENTER_CRITICAL(&event_lock);
     for (int i = 0; i < ESP_AMP_EVENT_TABLE_LEN; i++) {
-        if (event_table[i].sysinfo_id == sysinfo_id) {
+        if (event_table[i].event_handle && event_table[i].sysinfo_id == sysinfo_id) {
             event_table[i].sysinfo_id = 0;
             event_table[i].event_handle = NULL;
             event_table[i].event_bits = NULL;
@@ -216,8 +216,10 @@ int esp_amp_event_create(uint16_t sysinfo_id)
 int esp_amp_event_init(void)
 {
 #if IS_MAIN_CORE
-    assert(esp_amp_event_create(SYS_INFO_RESERVED_ID_EVENT_MAIN) == 0);
-    assert(esp_amp_event_create(SYS_INFO_RESERVED_ID_EVENT_SUB) == 0);
+    if (esp_amp_event_create(SYS_INFO_RESERVED_ID_EVENT_MAIN) != 0 ||
+            esp_amp_event_create(SYS_INFO_RESERVED_ID_EVENT_SUB) != 0) {
+        return -1;
+    }
 #else
     uint16_t event_bits_size = 0;
     atomic_uint *main_core_event_bits =
@@ -234,15 +236,18 @@ int esp_amp_event_init(void)
     portEXIT_CRITICAL(&event_lock);
 
     EventGroupHandle_t default_event_handle = xEventGroupCreateStatic(&default_event_storage);
-    assert(default_event_handle != NULL);
+    if (!default_event_handle) {
+        return -1;
+    }
 
 #if IS_MAIN_CORE
-    esp_amp_event_bind_handle(SYS_INFO_RESERVED_ID_EVENT_SUB, default_event_handle);
+    const uint16_t id = SYS_INFO_RESERVED_ID_EVENT_SUB;
 #else
-    esp_amp_event_bind_handle(SYS_INFO_RESERVED_ID_EVENT_MAIN, default_event_handle);
+    const uint16_t id = SYS_INFO_RESERVED_ID_EVENT_MAIN;
 #endif /* IS_MAIN_CORE */
 
-    /* register sw interrupt */
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_RESERVED_ID_EVENT, os_env_event_isr, NULL) == 0);
-    return 0;
+    if (esp_amp_event_bind_handle(id, default_event_handle) != 0) {
+        return -1;
+    }
+    return esp_amp_sw_intr_add_handler(SW_INTR_RESERVED_ID_EVENT, os_env_event_isr, NULL, NULL) == ESP_OK ? 0 : -1;
 }

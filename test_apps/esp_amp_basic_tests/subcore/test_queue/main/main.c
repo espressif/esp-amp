@@ -24,7 +24,7 @@ int main(void)
 
     esp_amp_queue_t vq_mc_master;
     assert(esp_amp_queue_sub_init(&vq_mc_master, NULL, NULL, false, 0) == 0);
-    esp_amp_queue_intr_enable(&vq_mc_master, SW_INTR_ID_0);
+    esp_amp_queue_intr_enable(&vq_mc_master, SW_INTR_ID_0, NULL);
 
     esp_amp_queue_t vq_sc_master;
     assert(esp_amp_queue_sub_init(&vq_sc_master, vq_send_isr, NULL, true, 1) == 0);

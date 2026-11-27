@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: CC0-1.0
  */
@@ -36,7 +36,7 @@ static int ept0_cb(void *msg_data, uint16_t data_len, uint16_t src_addr, void *r
     esp_amp_platform_memory_barrier();
     echoed_ready = true;
 
-    esp_amp_rpmsg_destroy(&rpmsg_dev, msg_data);
+    esp_amp_rpmsg_release_rx_buffer(&rpmsg_dev, msg_data);
     return 0;
 }
 
@@ -44,8 +44,12 @@ int main(void)
 {
     printf("SUB: start\n");
 
-    assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true, true) == 0);
+    if (esp_amp_init() != ESP_OK) {
+        abort();
+    }
+    if (esp_amp_rpmsg_sub_init(&rpmsg_dev, true) != ESP_OK) {
+        abort();
+    }
 
     esp_amp_rpmsg_create_endpoint(&rpmsg_dev, 0, ept0_cb, NULL, &ept0);
 
@@ -80,14 +84,17 @@ int main(void)
          * NOTE: software interrupt and queue APIs are safe to use during maincore light sleep
          *       hence, rpmsg, which uses them under the hood, is also unaffected by maincore light sleep
          */
-        int *msg = (int *)esp_amp_rpmsg_create_message(&rpmsg_dev, sizeof(int), ESP_AMP_RPMSG_DATA_DEFAULT);
-        if (!msg) {
+        void *buffer;
+        if (esp_amp_rpmsg_alloc_tx_buffer(&rpmsg_dev, sizeof(int), &buffer) != ESP_OK) {
             printf("SUB: alloc failed, retry\n");
             esp_amp_platform_delay_ms(50);
             continue;
         }
+        int *msg = buffer;
         *msg = add(a, b);
-        assert(esp_amp_rpmsg_send_nocopy(&rpmsg_dev, &ept0, 0, msg, sizeof(int)) == 0);
+        if (esp_amp_rpmsg_send_nocopy(&rpmsg_dev, &ept0, 0, msg, sizeof(int)) != ESP_OK) {
+            abort();
+        }
         printf("SUB: sent sum=%d (a=%d, b=%d), waiting echo\n", s, a, b);
 
         /* wait for echo: poll until callback sets echoed_ready */

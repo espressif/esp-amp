@@ -4,6 +4,11 @@
 * SPDX-License-Identifier: Apache-2.0
 */
 
+/**
+ * @file esp_amp_platform.h
+ * @brief Platform timing, interrupts and memory ordering.
+ */
+
 #pragma once
 
 #include "stdint.h"
@@ -13,91 +18,50 @@
 extern "C" {
 #endif
 
-/**
- * Get cpu core id by reading register
- *
- * On RISC-V platform, this is done by reading the mhartid CSR
- *
- * @retval CORE_ID
- */
+/** @brief Read the local hardware thread ID. */
 static inline int esp_amp_platform_get_core_id(void)
 {
     return esp_amp_arch_get_core_id();
 }
 
-/**
- * Busy-looping delay for milli-second
- *
- * @param time delay duration (ms)
- */
+/** @brief Busy-wait for the specified number of milliseconds. */
 void esp_amp_platform_delay_ms(uint32_t time);
 
-/**
- * Busy-looping delay for micro-second
- *
- * @param time delay duration (us)
- */
+/** @brief Busy-wait for the specified number of microseconds. */
 void esp_amp_platform_delay_us(uint32_t time);
 
 /**
- * @brief Get system timestamp in milliseconds
+ * @brief Read the local clock in milliseconds. Timestamps can differ between cores.
  *
- * @note LP subcores use mcycle/mcycleh; their counter stops during CPU sleep.
- * @note P4 HP subcores read the maincore-initialized system timer (counter 0).
- *       CPU frequency changes do not change this timer's rate.
- * @note on maincore, esp_system_get_time() is used to get timestamp
- * @note timestamp on maincore and subcore can be different
- *
- * @retval current timestamp in milliseconds
+ * The LP clock stops during CPU sleep. The HP subcore system timer is independent of CPU frequency.
  */
 int64_t esp_amp_platform_get_time_ms(void);
 
-/**
- * Disable all interrupts on local core
- *
- * @note to protect data in critical section, use esp_amp_env_enter_critical()
- * and esp_amp_env_exit_critical() instead.
- */
+/** @brief Disable local interrupts. Use esp_amp_env_enter_critical() for nested critical sections. */
 void esp_amp_platform_intr_disable(void);
 
-/**
- * Enable interrupts on local core
- *
- * @note to protect data in critical section, use esp_amp_env_enter_critical()
- * and esp_amp_env_exit_critical() instead.
- */
+/** @brief Enable local interrupts. Use esp_amp_env_exit_critical() to leave a critical section. */
 void esp_amp_platform_intr_enable(void);
 
-/**
- * Enable software interrupt on local core
- */
+/** @brief Enable the local inter-core interrupt. */
 void esp_amp_platform_sw_intr_enable(void);
 
-/**
- * Disable software interrupt on local core
- */
+/** @brief Mask the local inter-core interrupt. */
 void esp_amp_platform_sw_intr_disable(void);
 
 /**
- * Install software interrupt
- *
- * @retval 0 if successful, -1 if failed
+ * @brief Install the local inter-core interrupt handler.
+ * @return Zero on success, or a platform error.
  */
 int esp_amp_platform_sw_intr_install(void);
 
-/**
- * Trigger software interrupt on remote core
- */
+/** @brief Raise the inter-core interrupt on the peer. */
 void esp_amp_platform_sw_intr_trigger(void);
 
-/**
- * Clear software interrupt triggered by remote core
- */
+/** @brief Clear the local hardware interrupt raised by the peer. */
 void esp_amp_platform_sw_intr_clear(void);
 
-/**
- * Memory barrier
- */
+/** @brief Order memory accesses on this core. */
 static inline void esp_amp_platform_memory_barrier(void)
 {
     esp_amp_arch_memory_barrier();

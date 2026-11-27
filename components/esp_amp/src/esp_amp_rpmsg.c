@@ -1,21 +1,17 @@
 /*
- * SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <string.h>
 #include "sdkconfig.h"
 #include "esp_attr.h"
 
 #include "esp_amp_env.h"
 #include "esp_amp_utils_priv.h"
 #include "esp_amp_rpmsg.h"
-#include "esp_amp_sys_info.h"
-#include "esp_amp_sw_intr.h"
-
-#if !IS_MAIN_CORE
-#include "esp_amp_pm.h"
-#endif /* !IS_MAIN_CORE */
+#include "esp_amp_queue_pair_priv.h"
 
 static void __esp_amp_rpmsg_extend_endpoint_list(esp_amp_rpmsg_ept_t **ept_head, esp_amp_rpmsg_ept_t *new_ept)
 {
@@ -49,6 +45,9 @@ static esp_amp_rpmsg_ept_t *IRAM_ATTR __esp_amp_rpmsg_search_endpoint(esp_amp_rp
 
 esp_amp_rpmsg_ept_t *esp_amp_rpmsg_search_endpoint(esp_amp_rpmsg_dev_t *rpmsg_device, uint16_t ept_addr)
 {
+    if (!rpmsg_device) {
+        return NULL;
+    }
     esp_amp_rpmsg_ept_t *ept_ptr;
 
     esp_amp_env_enter_critical();
@@ -64,7 +63,7 @@ esp_amp_rpmsg_ept_t *esp_amp_rpmsg_create_endpoint(esp_amp_rpmsg_dev_t *rpmsg_de
                                                    esp_amp_ept_cb_t ept_rx_cb, void *ept_rx_cb_data,
                                                    esp_amp_rpmsg_ept_t *ept_ctx)
 {
-    if (ept_ctx == NULL) {
+    if (!rpmsg_device || ept_ctx == NULL) {
         // invalid endpoint context
         return NULL;
     }
@@ -89,6 +88,9 @@ esp_amp_rpmsg_ept_t *esp_amp_rpmsg_create_endpoint(esp_amp_rpmsg_dev_t *rpmsg_de
 
 esp_amp_rpmsg_ept_t *esp_amp_rpmsg_delete_endpoint(esp_amp_rpmsg_dev_t *rpmsg_device, uint16_t ept_addr)
 {
+    if (!rpmsg_device) {
+        return NULL;
+    }
     esp_amp_env_enter_critical();
 
     esp_amp_rpmsg_ept_t *cur_ept = rpmsg_device->ept_list;
@@ -124,6 +126,9 @@ esp_amp_rpmsg_ept_t *esp_amp_rpmsg_delete_endpoint(esp_amp_rpmsg_dev_t *rpmsg_de
 esp_amp_rpmsg_ept_t *esp_amp_rpmsg_rebind_endpoint(esp_amp_rpmsg_dev_t *rpmsg_device, uint16_t ept_addr,
                                                    esp_amp_ept_cb_t ept_rx_cb, void *ept_rx_cb_data)
 {
+    if (!rpmsg_device) {
+        return NULL;
+    }
     esp_amp_env_enter_critical();
 
     esp_amp_rpmsg_ept_t *ept_ptr = __esp_amp_rpmsg_search_endpoint(rpmsg_device, ept_addr);
@@ -141,17 +146,19 @@ esp_amp_rpmsg_ept_t *esp_amp_rpmsg_rebind_endpoint(esp_amp_rpmsg_dev_t *rpmsg_de
     return ept_ptr;
 }
 
-static int IRAM_ATTR __esp_amp_rpmsg_dispatcher(esp_amp_rpmsg_t *rpmsg, esp_amp_rpmsg_dev_t *rpmsg_dev)
+static int IRAM_ATTR __esp_amp_rpmsg_dispatcher(esp_amp_rpmsg_t *rpmsg, uint16_t rpmsg_size,
+                                                esp_amp_rpmsg_dev_t *rpmsg_dev)
 {
-    esp_amp_rpmsg_ept_t *ept = __esp_amp_rpmsg_search_endpoint(rpmsg_dev, rpmsg->msg_head.dst_addr);
-    if (ept == NULL) {
-        // can't find endpoint, ignore and return
-        return -1;
+    uint16_t max_size = rpmsg_dev->pair->rx.max_item_size;
+    if (rpmsg_size < sizeof(esp_amp_rpmsg_head_t) || rpmsg_size > max_size ||
+            rpmsg->msg_head.data_len > rpmsg_size - sizeof(esp_amp_rpmsg_head_t)) {
+        /* Drop malformed frames, return the RX borrow and keep draining the ring. */
+        return esp_amp_rpmsg_release_rx_buffer(rpmsg_dev, rpmsg->msg_data);
     }
-
-    if (ept->rx_cb == NULL) {
-        // endpoint has no callback function, nothing to do
-        return 0;
+    esp_amp_rpmsg_ept_t *ept = __esp_amp_rpmsg_search_endpoint(rpmsg_dev, rpmsg->msg_head.dst_addr);
+    if (!ept || !ept->rx_cb) {
+        /* No callback took the RX borrow. Release it and keep draining the ring. */
+        return esp_amp_rpmsg_release_rx_buffer(rpmsg_dev, rpmsg->msg_data);
     }
     ept->rx_cb((void *)(rpmsg->msg_data), rpmsg->msg_head.data_len, rpmsg->msg_head.src_addr, ept->rx_cb_data);
     return 0;
@@ -159,14 +166,17 @@ static int IRAM_ATTR __esp_amp_rpmsg_dispatcher(esp_amp_rpmsg_t *rpmsg, esp_amp_
 
 int IRAM_ATTR esp_amp_rpmsg_poll(esp_amp_rpmsg_dev_t *rpmsg_dev)
 {
-    esp_amp_rpmsg_t *rpmsg;
-    uint16_t rpmsg_size;
-    if (rpmsg_dev->queue_ops.q_rx(rpmsg_dev->rx_queue, (void **)(&rpmsg), &rpmsg_size) != 0) {
-        // nothing to receive
+    if (!rpmsg_dev || !rpmsg_dev->pair) {
         return -1;
     }
+    esp_amp_rpmsg_t *rpmsg;
+    uint16_t rpmsg_size;
+    int ret = rpmsg_dev->queue_ops.q_rx(&rpmsg_dev->pair->rx, (void **)(&rpmsg), &rpmsg_size);
+    if (ret != ESP_OK) {
+        return ret == ESP_AMP_ERR_LINK_DOWN ? ret : -1;
+    }
 
-    return __esp_amp_rpmsg_dispatcher(rpmsg, rpmsg_dev);
+    return __esp_amp_rpmsg_dispatcher(rpmsg, rpmsg_size, rpmsg_dev);
 }
 
 static int IRAM_ATTR __esp_amp_rpmsg_rx_callback(void *data)
@@ -178,237 +188,204 @@ static int IRAM_ATTR __esp_amp_rpmsg_rx_callback(void *data)
     return 0;
 }
 
-static int IRAM_ATTR __esp_amp_rpmsg_tx_notify(void *data)
+esp_err_t esp_amp_rpmsg_intr_enable(esp_amp_rpmsg_dev_t *dev)
 {
-    esp_amp_sw_intr_trigger(SW_INTR_RESERVED_ID_RPMSG);
-    return 0;
+    if (!dev) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!dev->pair) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = esp_amp_queue_pair_bind_rx(dev->pair, dev, __esp_amp_rpmsg_rx_callback);
+    return err == ESP_ERR_NO_MEM ? ESP_ERR_NOT_FINISHED : err;
 }
 
-int esp_amp_rpmsg_intr_enable(esp_amp_rpmsg_dev_t *rpmsg_dev)
+esp_err_t esp_amp_rpmsg_init(esp_amp_rpmsg_dev_t *dev, esp_amp_queue_pair_t *pair)
 {
-    return esp_amp_queue_intr_enable(rpmsg_dev->rx_queue, SW_INTR_RESERVED_ID_RPMSG);
+    if (!dev || !pair) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (dev->pair || !pair->tx.desc) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (pair->tx.max_item_size < sizeof(esp_amp_rpmsg_head_t)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    esp_err_t ret = esp_amp_queue_pair_bind_rx(pair, dev, NULL);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    dev->pair = pair;
+    dev->queue_ops.q_tx = esp_amp_queue_send_try;
+    dev->queue_ops.q_tx_alloc = esp_amp_queue_alloc_try;
+    dev->queue_ops.q_rx = esp_amp_queue_recv_try;
+    dev->queue_ops.q_rx_free = esp_amp_queue_free_try;
+    return ESP_OK;
 }
 
-static void __esp_amp_rpmsg_dev_init(esp_amp_rpmsg_dev_t *rpmsg_dev, esp_amp_queue_t vqueue[])
+esp_err_t esp_amp_rpmsg_deinit(esp_amp_rpmsg_dev_t *dev)
 {
-    rpmsg_dev->tx_queue = &vqueue[0];
-    rpmsg_dev->rx_queue = &vqueue[1];
-    rpmsg_dev->ept_list = NULL;
-    rpmsg_dev->queue_ops.q_tx = esp_amp_queue_send_try;
-    rpmsg_dev->queue_ops.q_tx_alloc = esp_amp_queue_alloc_try;
-    rpmsg_dev->queue_ops.q_rx = esp_amp_queue_recv_try;
-    rpmsg_dev->queue_ops.q_rx_free = esp_amp_queue_free_try;
-}
-
-#if IS_MAIN_CORE
-int esp_amp_rpmsg_main_init_by_id(esp_amp_rpmsg_dev_t *rpmsg_dev, esp_amp_queue_t rpmsg_vqueue[], uint16_t queue_len,
-                                  uint16_t queue_item_size, bool notify, bool poll, esp_amp_sys_info_id_t sysinfo_id)
-{
-    // force to ceil the queue length to power of 2
-    uint16_t aligned_queue_len = get_power_len(queue_len);
-    // force to align the queue item size with word boundary
-    uint16_t aligned_queue_item_size = get_aligned_size(queue_item_size);
-
-    if (aligned_queue_len == 0 || aligned_queue_item_size == 0) {
-        return -1;
+    if (!dev) {
+        return ESP_ERR_INVALID_ARG;
     }
-
-    esp_amp_queue_cb_t tx_notify = notify ? __esp_amp_rpmsg_tx_notify : NULL;
-    esp_amp_queue_cb_t rx_callback = poll ? NULL : __esp_amp_rpmsg_rx_callback;
-
-    esp_amp_queue_conf_t *vq_tx_config = NULL;
-    esp_amp_queue_conf_t *vq_rx_config = NULL;
-    void *vq_tx_data_buffer = NULL;
-    void *vq_rx_data_buffer = NULL;
-    esp_amp_queue_desc_t *vq_tx_desc = NULL;
-    esp_amp_queue_desc_t *vq_rx_desc = NULL;
-
-#if CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE
-    size_t vq_hp_buffer_size = 2 * (sizeof(esp_amp_queue_conf_t) + aligned_queue_item_size * aligned_queue_len) +
-                               sizeof(esp_amp_queue_desc_t) * aligned_queue_len;
-    // alloc fixed-size buffer for TX/RX Virtqueue
-    uint8_t *vq_hp_buffer = (uint8_t *)(esp_amp_sys_info_alloc(sysinfo_id, vq_hp_buffer_size, SYS_INFO_CAP_HP));
-    if (vq_hp_buffer == NULL) {
-        // reserve memory not enough or corresponding sys_info already occupied
-        return -1;
+    esp_amp_queue_pair_t *pair = dev->pair;
+    if (!pair) {
+        return ESP_ERR_INVALID_STATE;
     }
-
-    vq_tx_config = (esp_amp_queue_conf_t *)(vq_hp_buffer);
-    vq_hp_buffer += sizeof(esp_amp_queue_conf_t);
-    vq_rx_config = (esp_amp_queue_conf_t *)(vq_hp_buffer);
-    vq_hp_buffer += sizeof(esp_amp_queue_conf_t);
-    vq_rx_desc = (esp_amp_queue_desc_t *)(vq_hp_buffer);
-    vq_hp_buffer += sizeof(esp_amp_queue_desc_t) * aligned_queue_len;
-    vq_tx_data_buffer = (void *)(vq_hp_buffer);
-    vq_hp_buffer += aligned_queue_item_size * aligned_queue_len;
-    vq_rx_data_buffer = (void *)(vq_hp_buffer);
-
-    size_t vq_rtc_buffer_size = sizeof(esp_amp_queue_desc_t) * aligned_queue_len;
-    // alloc fixed-size buffer for TX/RX Virtqueue
-    uint8_t *vq_rtc_buffer = (uint8_t *)(esp_amp_sys_info_alloc(sysinfo_id, vq_rtc_buffer_size, SYS_INFO_CAP_RTC));
-    if (vq_rtc_buffer == NULL) {
-        // reserve memory not enough or corresponding sys_info already occupied
-        return -1;
+    esp_err_t ret = ESP_ERR_INVALID_STATE;
+    esp_amp_env_enter_critical();
+    if (esp_amp_queue_pair_has_borrows(pair)) {
+        ret = ESP_ERR_NOT_FINISHED;
+    } else if (!dev->ept_list) {
+        ret = esp_amp_queue_pair_unbind_rx(pair, dev);
+        if (ret == ESP_OK) {
+            *dev = (esp_amp_rpmsg_dev_t) {
+                0
+            };
+        }
     }
-
-    vq_tx_desc = (esp_amp_queue_desc_t *)(vq_rtc_buffer);
-#else  /* !CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE */
-    size_t vq_buffer_size = 2 * (sizeof(esp_amp_queue_conf_t) + sizeof(esp_amp_queue_desc_t) * aligned_queue_len +
-                                 aligned_queue_item_size * aligned_queue_len);
-    // alloc fixed-size buffer for TX/RX Virtqueue
-    uint8_t *vq_buffer = (uint8_t *)(esp_amp_sys_info_alloc(sysinfo_id, vq_buffer_size, SYS_INFO_CAP_HP));
-    if (vq_buffer == NULL) {
-        // reserve memory not enough or corresponding sys_info already occupied
-        return -1;
-    }
-
-    vq_tx_config = (esp_amp_queue_conf_t *)(vq_buffer);
-    vq_buffer += sizeof(esp_amp_queue_conf_t);
-    vq_rx_config = (esp_amp_queue_conf_t *)(vq_buffer);
-    vq_buffer += sizeof(esp_amp_queue_conf_t);
-    vq_tx_desc = (esp_amp_queue_desc_t *)(vq_buffer);
-    vq_buffer += sizeof(esp_amp_queue_desc_t) * aligned_queue_len;
-    vq_rx_desc = (esp_amp_queue_desc_t *)(vq_buffer);
-    vq_buffer += sizeof(esp_amp_queue_desc_t) * aligned_queue_len;
-    vq_tx_data_buffer = (void *)(vq_buffer);
-    vq_buffer += aligned_queue_item_size * aligned_queue_len;
-    vq_rx_data_buffer = (void *)(vq_buffer);
-#endif /* CONFIG_ESP_AMP_SYSTEM_AUTO_LIGHT_SLEEP_SUPPORT_ENABLE */
-
-    // initialize the queue config
-    esp_amp_queue_init_buffer(vq_tx_config, aligned_queue_len, aligned_queue_item_size, vq_tx_desc, vq_tx_data_buffer);
-    esp_amp_queue_init_buffer(vq_rx_config, aligned_queue_len, aligned_queue_item_size, vq_rx_desc, vq_rx_data_buffer);
-    // initialize the local queue structure
-    esp_amp_queue_create(&rpmsg_vqueue[0], vq_tx_config, tx_notify, (void *)(rpmsg_dev), true);
-    esp_amp_queue_create(&rpmsg_vqueue[1], vq_rx_config, rx_callback, (void *)(rpmsg_dev), false);
-
-    __esp_amp_rpmsg_dev_init(rpmsg_dev, rpmsg_vqueue);
-
-    return 0;
-}
-
-int esp_amp_rpmsg_main_init(esp_amp_rpmsg_dev_t *rpmsg_dev, uint16_t queue_len, uint16_t queue_item_size, bool notify,
-                            bool poll)
-{
-    static esp_amp_queue_t vqueue[2];
-    return esp_amp_rpmsg_main_init_by_id(rpmsg_dev, vqueue, queue_len, queue_item_size, notify, poll,
-                                         SYS_INFO_RESERVED_ID_VQUEUE);
-}
-#else  /* !IS_MAIN_CORE */
-int esp_amp_rpmsg_sub_init_by_id(esp_amp_rpmsg_dev_t *rpmsg_dev, esp_amp_queue_t rpmsg_vqueue[], bool notify, bool poll,
-                                 esp_amp_sys_info_id_t sysinfo_id)
-{
-    int ret = 0;
-
-    ESP_AMP_PM_SKIP_LIGHT_SLEEP_ENTER();
-
-    uint16_t queue_shm_size;
-    uint8_t *vq_buffer = esp_amp_sys_info_get(sysinfo_id, &queue_shm_size, SYS_INFO_CAP_HP);
-
-    if (vq_buffer == NULL) {
-        ret = -1;
-        goto exit;
-    }
-
-    esp_amp_queue_cb_t tx_notify = notify ? __esp_amp_rpmsg_tx_notify : NULL;
-    esp_amp_queue_cb_t rx_callback = poll ? NULL : __esp_amp_rpmsg_rx_callback;
-
-    // Note: the configuration is different from the queue_main_init, since the main TX is sub RX; main RX is sub TX;
-    esp_amp_queue_conf_t *vq_tx_confg = (esp_amp_queue_conf_t *)(vq_buffer + sizeof(esp_amp_queue_conf_t));
-    esp_amp_queue_conf_t *vq_rx_confg = (esp_amp_queue_conf_t *)(vq_buffer);
-    // initialize the local queue structure
-    esp_amp_queue_create(&rpmsg_vqueue[0], vq_tx_confg, tx_notify, (void *)(rpmsg_dev), true);
-    esp_amp_queue_create(&rpmsg_vqueue[1], vq_rx_confg, rx_callback, (void *)(rpmsg_dev), false);
-
-    __esp_amp_rpmsg_dev_init(rpmsg_dev, rpmsg_vqueue);
-
-exit:
-    ESP_AMP_PM_SKIP_LIGHT_SLEEP_EXIT();
+    esp_amp_env_exit_critical();
     return ret;
 }
 
-int esp_amp_rpmsg_sub_init(esp_amp_rpmsg_dev_t *rpmsg_dev, bool notify, bool poll)
+/* The default pair is private to the legacy one-shot entry point on each core. */
+#if IS_MAIN_CORE
+int esp_amp_rpmsg_main_init(esp_amp_rpmsg_dev_t *dev, uint16_t queue_len, uint16_t item_size, bool notify)
+#else
+int esp_amp_rpmsg_sub_init(esp_amp_rpmsg_dev_t *dev, bool notify)
+#endif
 {
-    static esp_amp_queue_t vqueue[2];
-    return esp_amp_rpmsg_sub_init_by_id(rpmsg_dev, vqueue, notify, poll, SYS_INFO_RESERVED_ID_VQUEUE);
+    static esp_amp_queue_pair_t pair;
+    const esp_amp_queue_pair_config_t config = {
+        .main_to_sub_id = SYS_INFO_RESERVED_ID_RPMSG_MAIN_TO_SUB,
+        .sub_to_main_id = SYS_INFO_RESERVED_ID_RPMSG_SUB_TO_MAIN,
+        .intr_id = SW_INTR_RESERVED_ID_RPMSG,
+        .notify = notify,
+#if IS_MAIN_CORE
+        .queue_len = queue_len, .item_size = item_size,
+#endif
+    };
+    if (!dev) {
+        return -1;
+    }
+#if IS_MAIN_CORE
+    if (get_aligned_size(item_size) < sizeof(esp_amp_rpmsg_head_t)) {
+        return -1;
+    }
+#endif
+    if (esp_amp_queue_pair_init(&pair, &config) != ESP_OK) {
+        return -1;
+    }
+    /* Legacy callers provide uninitialized device storage. Interrupt RX is enabled separately. */
+    *dev = (esp_amp_rpmsg_dev_t) {
+        0
+    };
+    return esp_amp_rpmsg_init(dev, &pair) == ESP_OK ? 0 : -1;
 }
-#endif /* IS_MAIN_CORE */
 
-void *esp_amp_rpmsg_create_message(esp_amp_rpmsg_dev_t *rpmsg_dev, uint32_t nbytes, uint16_t flags)
+esp_err_t esp_amp_rpmsg_alloc_tx_buffer(esp_amp_rpmsg_dev_t *dev, uint32_t nbytes, void **payload)
 {
-    uint32_t rpmsg_size = nbytes + offsetof(esp_amp_rpmsg_t, msg_data);
-    esp_amp_rpmsg_t *rpmsg;
-    if (rpmsg_size >= (uint32_t)(1) << 16) {
-        return NULL;
+    if (!payload) {
+        return ESP_ERR_INVALID_ARG;
     }
-
+    *payload = NULL;
+    if (!dev) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (nbytes > UINT16_MAX - offsetof(esp_amp_rpmsg_t, msg_data)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    void *buffer;
     esp_amp_env_enter_critical();
-
-    int ret = rpmsg_dev->queue_ops.q_tx_alloc(rpmsg_dev->tx_queue, (void **)(&rpmsg), rpmsg_size);
-
-    esp_amp_env_exit_critical();
-
-    if (rpmsg == NULL || ret == -1) {
-        return NULL;
+    if (!dev->pair) {
+        esp_amp_env_exit_critical();
+        return ESP_ERR_INVALID_STATE;
     }
-
-    rpmsg->msg_head.data_flags = flags;
-    rpmsg->msg_head.data_len = nbytes;
-
-    return (void *)((uint8_t *)(rpmsg) + offsetof(esp_amp_rpmsg_t, msg_data));
+    int ret = dev->queue_ops.q_tx_alloc(&dev->pair->tx, &buffer, nbytes + offsetof(esp_amp_rpmsg_t, msg_data));
+    esp_amp_env_exit_critical();
+    if (ret != ESP_OK) {
+        return ret == ESP_ERR_NO_MEM ? ESP_ERR_INVALID_SIZE : ret;
+    }
+    esp_amp_rpmsg_t *msg = buffer;
+    msg->msg_head.data_flags = ESP_AMP_RPMSG_DATA_DEFAULT;
+    msg->msg_head.data_len = nbytes;
+    *payload = msg->msg_data;
+    return ESP_OK;
 }
 
 int esp_amp_rpmsg_send(esp_amp_rpmsg_dev_t *rpmsg_dev, esp_amp_rpmsg_ept_t *ept, uint16_t dst_addr, void *data,
                        uint16_t data_len)
 {
-    if (data == NULL || data_len == 0) {
-        return -1;
+    if (!rpmsg_dev || !ept || !data || !data_len) {
+        return ESP_FAIL;
     }
-
-    void *buffer = esp_amp_rpmsg_create_message(rpmsg_dev, data_len, ESP_AMP_RPMSG_DATA_DEFAULT);
-
-    if (buffer == NULL) {
-        return -1;
+    void *payload;
+    int ret = esp_amp_rpmsg_alloc_tx_buffer(rpmsg_dev, data_len, &payload);
+    if (ret != ESP_OK) {
+        return ret == ESP_AMP_ERR_LINK_DOWN ? ret : ESP_FAIL;
     }
-
-    for (uint16_t i = 0; i < data_len; i++) {
-        ((uint8_t *)(buffer))[i] = ((uint8_t *)(data))[i];
+    memcpy(payload, data, data_len);
+    ret = esp_amp_rpmsg_send_nocopy(rpmsg_dev, ept, dst_addr, payload, data_len);
+    if (ret == ESP_AMP_ERR_LINK_DOWN) {
+        esp_amp_rpmsg_release_tx_buffer(rpmsg_dev, payload);
     }
-
-    return esp_amp_rpmsg_send_nocopy(rpmsg_dev, ept, dst_addr, buffer, data_len);
+    return ret;
 }
 
 int esp_amp_rpmsg_send_nocopy(esp_amp_rpmsg_dev_t *rpmsg_dev, esp_amp_rpmsg_ept_t *ept, uint16_t dst_addr, void *data,
                               uint16_t data_len)
 {
+    if (!rpmsg_dev || !ept || !data) {
+        return ESP_FAIL;
+    }
+    esp_amp_env_enter_critical();
+    if (!rpmsg_dev->pair) {
+        esp_amp_env_exit_critical();
+        return ESP_ERR_INVALID_STATE;
+    }
     esp_amp_rpmsg_t *rpmsg = (esp_amp_rpmsg_t *)((uint8_t *)(data) - offsetof(esp_amp_rpmsg_t, msg_data));
+    if (data_len > rpmsg->msg_head.data_len) {
+        esp_amp_env_exit_critical();
+        return ESP_FAIL;
+    }
     rpmsg->msg_head.data_len = data_len;
     rpmsg->msg_head.dst_addr = dst_addr;
     rpmsg->msg_head.src_addr = ept->addr;
 
-    esp_amp_env_enter_critical();
-
-    int ret = rpmsg_dev->queue_ops.q_tx(rpmsg_dev->tx_queue, rpmsg, rpmsg_dev->tx_queue->max_item_size);
-
+    int ret = rpmsg_dev->queue_ops.q_tx(&rpmsg_dev->pair->tx, rpmsg, rpmsg_dev->pair->tx.max_item_size);
     esp_amp_env_exit_critical();
 
     return ret;
 }
 
-int esp_amp_rpmsg_destroy(esp_amp_rpmsg_dev_t *rpmsg_dev, void *msg_data)
+esp_err_t esp_amp_rpmsg_release_tx_buffer(esp_amp_rpmsg_dev_t *dev, void *payload)
 {
-    esp_amp_rpmsg_t *rpmsg = (esp_amp_rpmsg_t *)((uint8_t *)(msg_data) - offsetof(esp_amp_rpmsg_t, msg_data));
-
+    if (!dev || !payload) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    void *msg = (uint8_t *)payload - offsetof(esp_amp_rpmsg_t, msg_data);
     esp_amp_env_enter_critical();
-
-    int ret = rpmsg_dev->queue_ops.q_rx_free(rpmsg_dev->rx_queue, rpmsg);
-
+    esp_err_t ret = dev->pair ? esp_amp_queue_release_tx_buffer(&dev->pair->tx, msg) : ESP_ERR_INVALID_STATE;
     esp_amp_env_exit_critical();
+    return ret;
+}
 
+esp_err_t esp_amp_rpmsg_release_rx_buffer(esp_amp_rpmsg_dev_t *dev, void *payload)
+{
+    if (!dev || !payload) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    void *msg = (uint8_t *)payload - offsetof(esp_amp_rpmsg_t, msg_data);
+    esp_amp_env_enter_critical();
+    esp_err_t ret = dev->pair ? dev->queue_ops.q_rx_free(&dev->pair->rx, msg) : ESP_ERR_INVALID_STATE;
+    esp_amp_env_exit_critical();
     return ret;
 }
 
 uint16_t IRAM_ATTR esp_amp_rpmsg_get_max_size(esp_amp_rpmsg_dev_t *rpmsg_dev)
 {
-    return (uint16_t)(rpmsg_dev->tx_queue->max_item_size - offsetof(esp_amp_rpmsg_t, msg_data));
+    if (!rpmsg_dev || !rpmsg_dev->pair) {
+        return 0;
+    }
+    return (uint16_t)(rpmsg_dev->pair->tx.max_item_size - offsetof(esp_amp_rpmsg_t, msg_data));
 }

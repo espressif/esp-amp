@@ -55,13 +55,13 @@ To bind/unbind an ESP-AMP event to FreeRTOS EventGroup handle, use the following
 
 ``` c
 int esp_amp_event_bind_handle(uint16_t sysinfo_id, void *event_handle);
-int esp_amp_event_unbind_handle(uint16_t sysinfo_id);
+void esp_amp_event_unbind_handle(uint16_t sysinfo_id);
 ```
 
 * `sysinfo_id` is the ID of the SysInfo object representing the ESP-AMP event.
 * `event_handle` is the FreeRTOS EventGroup handle to be bound to the ESP-AMP event.
 
-This API is for FreeRTOS environment only. 
+Binding and unbinding change where FreeRTOS sends future events. A delivery already queued by the ISR still uses the old group when the FreeRTOS timer task runs. Keep that group alive until those deliveries and its users have finished. A group with application lifetime is the simplest choice across reloads.
 
 Any ESP-AMP event created in FreeRTOS must be bound to exactly one FreeRTOS EventGroup handle. This API internally checks if the ESP-AMP event denoted by `sysinfo_id` already bounded to an existing FreeRTOS EventGroup handle. If yes, the new FreeRTOS EventGroup handle will replace the existing one.
 

@@ -1,15 +1,19 @@
-| Supported Targets | ESP32-C5 | ESP32-C6 | ESP32-P4 |
-| ----------------- | ----- | ----- | ----- |
+# RPC with a maincore client
 
-# ESP-AMP RPC - MainCore client Subcore server
+Three maincore clients each run ten additions against the subcore server. Each client sends a one-way print request followed by an addition with a reply. Both profiles run indices 0 through 4 in the first batch and 5 through 9 in the second batch. The inputs, handlers, expected results and timeout handling are shared.
 
-This example demonstrates how to create an RPC client in maincore application and send RPC requests to RPC server in subcore application.
+Each batch releases its client endpoints after receiving the last replies. The reload profile closes the queues, stops the subcore, rebuilds the transport and starts the same image between batches. No pending command is replayed. See the [batch controller](maincore/main/app_main.c) and the [transport lifecycle](../common/demo_transport.c).
 
-## How to use example
+## Run
 
-``` shell
-source ${IDF_PATH}/export.sh
-idf.py set-target <target>
-idf.py build
-idf.py flash monitor
+With ESP-IDF exported and `TARGET` and `PORT` set for the board, build either profile from this directory.
+
+```sh
+idf.py set-target "$TARGET"
+idf.py -p "$PORT" build flash monitor
+```
+
+```sh
+idf.py -B build/reload -DIDF_TARGET="$TARGET" -DSDKCONFIG="$PWD/build/reload/sdkconfig" -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.reload" build
+idf.py -B build/reload -p "$PORT" flash monitor
 ```

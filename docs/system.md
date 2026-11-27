@@ -8,7 +8,7 @@ ESP-AMP System component provides APIs to manage subcore, including starting and
 
 ### Subcore Supplicant
 
-ESP-AMP offers an optional maincore supplicant task for child requests and panic handling. Enable `CONFIG_ESP_AMP_SYSTEM_ENABLE_SUPPLICANT` to create its static task and shared service queue. Enable `CONFIG_ESP_AMP_ROUTE_SUBCORE_PRINT` to forward normal subcore output to the maincore console.
+ESP-AMP offers an optional maincore supplicant task for subcore requests and panic handling. Enable `CONFIG_ESP_AMP_SYSTEM_ENABLE_SUPPLICANT` to create its static task and shared service queue. Enable `CONFIG_ESP_AMP_ROUTE_SUBCORE_PRINT` to forward normal subcore output to the maincore console.
 
 The supplicant is disabled by default. Its maincore RAM budget includes a 2 KiB static task stack, the FreeRTOS task control block and service state. The shared queue reserves sixteen 128-byte packet slots (2 KiB), plus descriptors, queue configuration and SysInfo metadata. Task storage is static and queue storage comes from reserved shared memory. Flash usage depends on the SDK and linked console backend; use the application's ELF/map for the actual footprint.
 
@@ -42,7 +42,7 @@ Examples of panic handling are printing subcore panic information, reloading sub
 
 The subcore has a private libc runtime without a file-descriptor backend or process signals. `read`, `write`, `fstat`, `close`, `lseek` and `kill` return `-1` with `ENOSYS`; `getpid` returns `1`. AMP text output uses its own transport, independently of descriptor I/O.
 
-Enable `CONFIG_ESP_AMP_SUBCORE_ENABLE_HEAP` for `malloc`/`realloc`/`free` and libc functions that allocate internally, such as Newlib's `rand`. The allocator is bounded by the reserved child heap and reports exhaustion with `ENOMEM`. Heap operations require a single execution context and are unsupported from interrupts or concurrent callers; do not adjust the heap break directly while libc owns allocations.
+Enable `CONFIG_ESP_AMP_SUBCORE_ENABLE_HEAP` for `malloc`/`realloc`/`free` and libc functions that allocate internally, such as Newlib's `rand`. The allocator is bounded by the reserved subcore heap and reports exhaustion with `ENOMEM`. Heap operations require a single execution context and are unsupported from interrupts or concurrent callers; do not adjust the heap break directly while libc owns allocations.
 
 For HP-subcore hardware ROM calls, shared-state ownership and early startup, see [ROM API Boundaries](rom_api.md).
 
@@ -52,7 +52,7 @@ For HP-subcore hardware ROM calls, shared-state ownership and early startup, see
 
 These buffer-formatting functions remain in libc and are not redirected by AMP's stdio output wrappers. For example, the RPMsg subcore uses `snprintf` to prepare messages, and the RPC subcore uses `vsnprintf` to build request data.
 
-Picolibc retains `long long` formatting in integer mode and uses its double-precision formatter when enabled. Newlib selects nano or full libc respectively; nano does not support 64-bit integer formats, and floating-point formatting requires the child heap. This option does not extend AMP's separate diagnostic formatter described below.
+Picolibc retains `long long` formatting in integer mode and uses its double-precision formatter when enabled. Newlib selects nano or full libc respectively; nano does not support 64-bit integer formats, and floating-point formatting requires the subcore heap. This option does not extend AMP's separate diagnostic formatter described below.
 
 ### Subcore Text Output
 
@@ -74,23 +74,18 @@ A successful return counts formatted characters, not confirmed delivery. Routed 
 
 ### Load Subcore
 
-For more details, please refer to [build system doc](build_system.md).
+Use `esp_amp_load_subcore_image_from_partition()` for a flash partition. The loader checks all segment extents against the partition size before writing SRAM. For an image in memory, use `esp_amp_load_subcore_image_from_buffer(data, size)` in either configuration. Pass the actual number of readable bytes and keep them unchanged until the call returns.
 
-### Start & Stop Subcore
+### Stop, reload and start
 
-To start a subcore:
+Enable `CONFIG_ESP_AMP_SUBCORE_RELOAD` with the System supplicant enabled and automatic light sleep off. Run the sequence from one maincore task.
 
-``` c
-int esp_amp_start_subcore(void);
-```
+1. Set application queues down and notify tasks waiting for replies.
+2. Call `esp_amp_stop_subcore()`. Success means the core is held and the built-in System queue can be reused. On timeout, retry stop before reusing memory.
+3. Stop or finish callbacks and DMA, and return local TX and RX borrows before reusing their memory. A held borrow permits hardware stop but makes managed transport teardown return `ESP_ERR_NOT_FINISHED`. Remove old endpoints, deinitialize RPMsg, then deinitialize its queue pair. Initialize the queue pair and RPMsg again, load the chosen image, then call `esp_amp_start_subcore()`. Reload even when restarting the same image to restore its initial data. On P4, a bootstrap timeout leaves CPU1 in reset and the loaded image available for a start retry.
+4. Wait for the new service to signal ready before sending work. See the [RPMsg reload example](../examples/rpmsg_send_recv/README.md#reload-the-subcore).
 
-To stop a subcore:
-
-``` c
-void esp_amp_stop_subcore(void);
-```
-
-Stopping an HP subcore is unsupported.
+Reload mode keeps the HP SRAM reserved for the subcore image across loads. LP subcore images can reside entirely in RTC RAM or use both RTC RAM and HP SRAM. With reload disabled, a one-shot load that uses HP SRAM may give unused memory back to the maincore heap, so a second load is rejected.
 
 ### Subcore Panic Handling
 
@@ -100,7 +95,7 @@ To check whether subcore has panicked:
 bool esp_amp_subcore_panic(void);
 ```
 
-To overwrite the default subcore panic handler, simply define the following function in your maincore app. You can still call the default subcore panic handler inside your own implementation to print subcore panic information:
+To overwrite the default subcore panic handler, define the following function in the maincore app. The handler runs in the supplicant task. In reload mode, notify the lifecycle task and return so stop can finish. The recorded panic and its dump remain readable after stopping the subcore until its next start. You can call the default handler to print the dump:
 
 ``` c
 // your own implementation of subcore panic handler

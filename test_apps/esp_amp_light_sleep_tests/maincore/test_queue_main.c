@@ -88,7 +88,7 @@ TEST_CASE("queue send and recieve can work correctly with light sleep", "[esp_am
     esp_amp_queue_t *vq_sc_master = (esp_amp_queue_t *)(malloc(sizeof(esp_amp_queue_t)));
     assert(esp_amp_queue_main_init(vq_sc_master, queue_len, queue_item_size, vq_recv_isr, (void *)(semaphore), false,
                                    1) == 0);
-    esp_amp_queue_intr_enable(vq_sc_master, SW_INTR_ID_1);
+    esp_amp_queue_intr_enable(vq_sc_master, SW_INTR_ID_1, NULL);
 
     esp_amp_sys_info_dump();
     esp_amp_sw_intr_handler_dump();
@@ -97,7 +97,8 @@ TEST_CASE("queue send and recieve can work correctly with light sleep", "[esp_am
     srand(esp_timer_get_time());
 
     /* load and start subcore */
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_queue_bin_start));
+    size_t image_size = (uintptr_t)subcore_queue_bin_end - (uintptr_t)subcore_queue_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_queue_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
 
     /* wait for subcore ready */

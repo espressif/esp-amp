@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
-"""Reject P4 child links that restore absolute ROM libc/runtime exports."""
+"""Reject P4 subcore links that restore absolute ROM libc/runtime exports."""
 import argparse
 import os
 from pathlib import Path
@@ -56,13 +56,13 @@ def main():
     exports = runtime_exports(args.idf_path / 'components/esp_rom/esp32p4/ld')
     images = sorted(path for path in args.build_dir.glob('*/*.elf') if path.parent.name != 'bootloader')
     if not images:
-        raise RuntimeError(f'No child ELF images found in {args.build_dir}')
+        raise RuntimeError(f'No subcore ELF images found in {args.build_dir}')
     for image in images:
         symbols = subprocess.check_output([args.nm, '--defined-only', '--format=posix', str(image)], text=True)
         forbidden = forbidden_symbols(symbols, exports)
         if forbidden:
             raise RuntimeError(f'{image}: ROM runtime exports: {", ".join(forbidden)}')
-    print(f'Private runtime symbol checks passed for {len(images)} P4 child images')
+    print(f'Private runtime symbol checks passed for {len(images)} P4 subcore images')
 
 
 if __name__ == '__main__':

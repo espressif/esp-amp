@@ -12,7 +12,7 @@
 #include "esp_amp_print.h"
 
 /* Keep FILE references separate: unused wrappers must not pull stdio buffers
- * and finalizers into children that only use the small printf transport.
+ * and finalizers into subcore images that only use the small printf transport.
  */
 int __wrap_fprintf(FILE *stream, const char *format, ...)
 {

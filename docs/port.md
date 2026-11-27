@@ -86,14 +86,14 @@ int IRAM_ATTR ept_cb(void* msg_data, uint16_t data_len, uint16_t src_addr, void*
         BaseType_t xHigherPriorityTaskWoken = pdFALSE;
         QueueHandle_t msgQueue = (QueueHandle_t) rx_cb_data;
         if (xQueueSendFromISR(msgQueue, &msg_data, &xHigherPriorityTaskWoken) != pdTRUE) {
-            esp_amp_rpmsg_destroy(&rpmsg_dev, msg_data);
+            esp_amp_rpmsg_release_rx_buffer(&rpmsg_dev, msg_data);
         }
         portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
     } else {
         ESP_LOGI(TAG, "Polling-based callback invoked in non-ISR context");
         QueueHandle_t msgQueue = (QueueHandle_t) rx_cb_data;
         if (xQueueSend(msgQueue, &msg_data, pdMS_TO_TICKS(10)) != pdTRUE) {
-            esp_amp_rpmsg_destroy(&rpmsg_dev, msg_data);
+            esp_amp_rpmsg_release_rx_buffer(&rpmsg_dev, msg_data);
         }
     }
     return 0;

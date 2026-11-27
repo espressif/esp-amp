@@ -248,7 +248,8 @@ TEST_CASE("maincore & subcore can trigger event to each other", "[esp_amp]")
     TEST_ASSERT_NOT_EQUAL(NULL, subcore_event);
     TEST_ASSERT_EQUAL(0, esp_amp_event_bind_handle(SYS_INFO_ID_EVENT_TEST_SUB, subcore_event));
 
-    ESP_ERROR_CHECK(esp_amp_load_sub(subcore_event_test_bin_start));
+    size_t image_size = (uintptr_t)subcore_event_test_bin_end - (uintptr_t)subcore_event_test_bin_start;
+    ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_buffer(subcore_event_test_bin_start, image_size));
     ESP_ERROR_CHECK(esp_amp_start_subcore());
 
     /* maincore notify subcore its ready state */

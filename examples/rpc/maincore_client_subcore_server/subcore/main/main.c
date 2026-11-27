@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: CC0-1.0
  */
@@ -23,12 +23,15 @@ int main(void)
 {
     printf("SUB: Hello!!\r\n");
 
-    assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true, true) == 0);
+    /* Stage 1: Initialize AMP and attach the local RPMsg device to the maincore queues. */
+    if (esp_amp_init() != 0) {
+        abort();
+    }
+    if (esp_amp_rpmsg_sub_init(&rpmsg_dev, true) != 0) {
+        abort();
+    }
 
-    /* notify link up with main core */
-    esp_amp_event_notify(EVENT_SUBCORE_READY);
-
+    /* Stage 2: Create the RPC server and register both commands before announcing readiness. */
     esp_amp_rpc_server_cfg_t cfg = {
         .rpmsg_dev = &rpmsg_dev,
         .server_id = RPC_DEMO_SERVER,
@@ -41,13 +44,21 @@ int main(void)
         .srv_tbl_stg = srv_tbl_stg,
     };
     esp_amp_rpc_server_t server = esp_amp_rpc_server_init(&cfg);
-    assert(server != NULL);
+    if (!server) {
+        abort();
+    }
+
+    if (esp_amp_rpc_server_add_service(server, RPC_CMD_ID_ADD, rpc_cmd_handler_add) != 0) {
+        abort();
+    }
+    if (esp_amp_rpc_server_add_service(server, RPC_CMD_ID_PRINTF, rpc_cmd_handler_printf) != 0) {
+        abort();
+    }
+
     printf("SUB: rpc server init successfully\r\n");
+    esp_amp_event_notify(EVENT_SUBCORE_READY);
 
-    /* add services */
-    assert(esp_amp_rpc_server_add_service(server, RPC_CMD_ID_ADD, rpc_cmd_handler_add) == 0);
-    assert(esp_amp_rpc_server_add_service(server, RPC_CMD_ID_PRINTF, rpc_cmd_handler_printf) == 0);
-
+    /* Stage 3: Poll RPMsg to dispatch requests to the registered commands. */
     int i = 0;
     while (true) {
         while (esp_amp_rpmsg_poll(&rpmsg_dev) == 0);

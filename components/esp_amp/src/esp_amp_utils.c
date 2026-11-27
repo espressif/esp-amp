@@ -26,6 +26,9 @@ uint16_t get_power_len(uint16_t len)
         /* must fullfill 0 < `len` <= 2^(15) */
         return 0;
     }
+    if (len == 1) {
+        return 1;
+    }
     /* in case that the `len` is already power of 2 */
     len -= 1;
     return 1 << ((sizeof(unsigned int) << 3) - (__builtin_clz((unsigned int)(len))));

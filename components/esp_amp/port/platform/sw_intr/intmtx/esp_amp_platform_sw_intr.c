@@ -1,5 +1,5 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
@@ -16,6 +16,7 @@
 #endif
 
 #include "esp_amp_platform.h"
+#include "esp_amp_platform_sw_intr_priv.h"
 
 #define ESP_AMP_MAIN_SW_INTR_REG    HP_SYSTEM_CPU_INT_FROM_CPU_2_REG
 #define ESP_AMP_SUB_SW_INTR_REG     HP_SYSTEM_CPU_INT_FROM_CPU_3_REG
@@ -92,6 +93,15 @@ void esp_amp_platform_sw_intr_trigger(void)
 #endif
 }
 
+void esp_amp_platform_sw_intr_trigger_local(void)
+{
+#if !IS_MAIN_CORE
+    WRITE_PERI_REG(ESP_AMP_SUB_SW_INTR_REG, ESP_AMP_SUB_SW_INTR);
+#else
+    WRITE_PERI_REG(ESP_AMP_MAIN_SW_INTR_REG, ESP_AMP_MAIN_SW_INTR);
+#endif
+}
+
 void esp_amp_platform_sw_intr_clear(void)
 {
 #if IS_MAIN_CORE
@@ -100,3 +110,11 @@ void esp_amp_platform_sw_intr_clear(void)
     WRITE_PERI_REG(ESP_AMP_SUB_SW_INTR_REG, 0);
 #endif
 }
+
+#if IS_MAIN_CORE && CONFIG_ESP_AMP_SUBCORE_RELOAD
+void esp_amp_platform_sw_intr_clear_pending(void)
+{
+    WRITE_PERI_REG(ESP_AMP_MAIN_SW_INTR_REG, 0);
+    WRITE_PERI_REG(ESP_AMP_SUB_SW_INTR_REG, 0);
+}
+#endif

@@ -1,9 +1,8 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
-
 
 #include "soc/pmu_struct.h"
 
@@ -16,6 +15,7 @@
 #endif
 
 #include "esp_amp_platform.h"
+#include "esp_amp_platform_sw_intr_priv.h"
 
 extern void esp_amp_sw_intr_handler(void);
 
@@ -80,6 +80,15 @@ void esp_amp_platform_sw_intr_trigger(void)
 #endif /* IS_MAIN_CORE */
 }
 
+void esp_amp_platform_sw_intr_trigger_local(void)
+{
+#if !IS_MAIN_CORE
+    PMU.hp_lp_cpu_comm.hp_trigger_lp = 1;
+#else
+    PMU.hp_lp_cpu_comm.lp_trigger_hp = 1;
+#endif /* IS_MAIN_CORE */
+}
+
 void esp_amp_platform_sw_intr_clear(void)
 {
 #if IS_MAIN_CORE
@@ -88,3 +97,11 @@ void esp_amp_platform_sw_intr_clear(void)
     ulp_lp_core_sw_intr_clear();
 #endif /* IS_MAIN_CORE */
 }
+
+#if IS_MAIN_CORE && CONFIG_ESP_AMP_SUBCORE_RELOAD
+void esp_amp_platform_sw_intr_clear_pending(void)
+{
+    PMU.hp_ext.int_clr.sw = 1;
+    PMU.lp_ext.int_clr.sw_trigger = 1;
+}
+#endif

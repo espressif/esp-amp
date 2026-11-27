@@ -22,6 +22,7 @@
 #endif
 
 extern const uint8_t subcore_test_libc_bin_start[] asm("_binary_subcore_test_libc_bin_start");
+extern const uint8_t subcore_test_libc_bin_end[] asm("_binary_subcore_test_libc_bin_end");
 
 static libc_test_state_t *prepare_libc(unsigned mode)
 {
@@ -46,7 +47,8 @@ static libc_test_state_t *prepare_libc(unsigned mode)
 static libc_test_state_t *start_libc(unsigned mode)
 {
     libc_test_state_t *state = prepare_libc(mode);
-    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_sub(subcore_test_libc_bin_start));
+    size_t image_size = (uintptr_t)subcore_test_libc_bin_end - (uintptr_t)subcore_test_libc_bin_start;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_amp_load_subcore_image_from_buffer(subcore_test_libc_bin_start, image_size));
     TEST_ASSERT_EQUAL(ESP_OK, esp_amp_start_subcore());
     return state;
 }
@@ -84,13 +86,13 @@ TEST_CASE("libc buffer formatting on subcore", "[esp_amp]")
  */
 static struct syscall_stub_table rom_probe_table;
 static struct syscall_stub_table *original_rom_table;
-static atomic_uint child_rom_callbacks;
+static atomic_uint subcore_rom_callbacks;
 static atomic_uint main_rom_callbacks;
 
 static struct _reent *IRAM_ATTR probe_rom_getreent(void)
 {
     if (esp_amp_platform_get_core_id() != 0) {
-        atomic_fetch_add(&child_rom_callbacks, 1);
+        atomic_fetch_add(&subcore_rom_callbacks, 1);
         return NULL;
     }
     atomic_fetch_add(&main_rom_callbacks, 1);
@@ -100,7 +102,7 @@ static struct _reent *IRAM_ATTR probe_rom_getreent(void)
 static void IRAM_ATTR probe_rom_abort(void)
 {
     if (esp_amp_platform_get_core_id() != 0) {
-        atomic_fetch_add(&child_rom_callbacks, 1);
+        atomic_fetch_add(&subcore_rom_callbacks, 1);
         for (;;) {}
     }
     atomic_fetch_add(&main_rom_callbacks, 1);
@@ -110,7 +112,7 @@ static void IRAM_ATTR probe_rom_abort(void)
 static int IRAM_ATTR probe_rom_read(struct _reent *r, int fd, void *buffer, int size)
 {
     if (esp_amp_platform_get_core_id() != 0) {
-        atomic_fetch_add(&child_rom_callbacks, 1);
+        atomic_fetch_add(&subcore_rom_callbacks, 1);
         return -1;
     }
     atomic_fetch_add(&main_rom_callbacks, 1);
@@ -128,17 +130,18 @@ TEST_CASE("unsupported syscalls on subcore", "[esp_amp]")
     rom_probe_table.__getreent = probe_rom_getreent;
     rom_probe_table._read_r = probe_rom_read;
     rom_probe_table._abort = probe_rom_abort;
-    atomic_store(&child_rom_callbacks, 0);
+    atomic_store(&subcore_rom_callbacks, 0);
     atomic_store(&main_rom_callbacks, 0);
     __atomic_store_n(&syscall_table_ptr, &rom_probe_table, __ATOMIC_SEQ_CST);
 #if !CONFIG_LIBC_PICOLIBC
     /* Picolibc deliberately makes this legacy ROM slot abort. Only exercise
-     * forwarding where the parent actually provides a Newlib reent object.
+     * forwarding where the maincore actually provides a Newlib reent object.
      */
     struct _reent *forwarded = (syscall_table_ptr->__getreent)();
     bool forwarding_ok = forwarded != NULL && forwarded == (original_rom_table->__getreent)();
 #endif
-    esp_err_t loaded = esp_amp_load_sub(subcore_test_libc_bin_start);
+    size_t image_size = (uintptr_t)subcore_test_libc_bin_end - (uintptr_t)subcore_test_libc_bin_start;
+    esp_err_t loaded = esp_amp_load_subcore_image_from_buffer(subcore_test_libc_bin_start, image_size);
     int started = -1;
     uint32_t events = 0;
     if (loaded == ESP_OK) {
@@ -148,11 +151,11 @@ TEST_CASE("unsupported syscalls on subcore", "[esp_amp]")
         }
     }
     __atomic_store_n(&syscall_table_ptr, original_rom_table, __ATOMIC_SEQ_CST);
-    unsigned callbacks = atomic_load(&child_rom_callbacks);
+    unsigned callbacks = atomic_load(&subcore_rom_callbacks);
     unsigned main_calls = atomic_load(&main_rom_callbacks);
     bool restored = syscall_table_ptr == original_rom_table;
     esp_amp_stop_subcore();
-    printf("ROM table probe child=%u main=%u restored=%d\n", callbacks, main_calls, restored);
+    printf("ROM table probe subcore=%u maincore=%u restored=%d\n", callbacks, main_calls, restored);
     TEST_ASSERT_TRUE(restored);
     TEST_ASSERT_EQUAL(ESP_OK, loaded);
     TEST_ASSERT_EQUAL(0, started);
@@ -231,10 +234,10 @@ TEST_CASE("subcore delays agree with elapsed time", "[esp_amp]")
     int64_t elapsed = esp_timer_get_time() - start;
     esp_amp_stop_subcore();
     TEST_ASSERT_TRUE(state->time.after >= state->time.before);
-    uint64_t child_ms = state->time.after - state->time.before;
-    /* Both delay APIs contribute 20 ms; parent scheduling adds observation lag. */
-    printf("TIMING fixed child_ms=%" PRIu64 " parent_us=%" PRIi64 "\n", child_ms, elapsed);
-    TEST_ASSERT_TRUE(child_ms >= 30 && child_ms <= 50);
+    uint64_t subcore_ms = state->time.after - state->time.before;
+    /* Both delay APIs contribute 20 ms; maincore scheduling adds observation lag. */
+    printf("TIMING fixed subcore_ms=%" PRIu64 " maincore_us=%" PRIi64 "\n", subcore_ms, elapsed);
+    TEST_ASSERT_TRUE(subcore_ms >= 30 && subcore_ms <= 50);
     TEST_ASSERT_TRUE(elapsed >= 35000);
 }
 
@@ -282,7 +285,7 @@ TEST_CASE("subcore timing survives CPU frequency changes", "[esp_amp]")
         delays_done = started && wait_time_phase(&state->time.done, 3 + i);
         elapsed[i] = esp_timer_get_time() - start;
     }
-    /* Restore the parent's policy before any result assertion can abort. */
+    /* Restore the maincore's policy before any result assertion can abort. */
     esp_err_t restore_result = esp_pm_configure(&original);
     esp_amp_stop_subcore();
     TEST_ASSERT_EQUAL(ESP_OK, restore_result);
@@ -290,7 +293,7 @@ TEST_CASE("subcore timing survives CPU frequency changes", "[esp_amp]")
     TEST_ASSERT_EQUAL(ESP_OK, delay_frequency_result);
     TEST_ASSERT_TRUE(ready && sampling_done && delays_done);
     TEST_ASSERT_EQUAL_UINT(0, backwards);
-    /* Up to one RTOS tick can elapse before the parent observes child readiness. */
+    /* Up to one RTOS tick can elapse before the maincore observes subcore readiness. */
     printf("TIMING DFS backwards=%u delay_us=%" PRIi64 " delay_ms=%" PRIi64 "\n", backwards, elapsed[0], elapsed[1]);
     TEST_ASSERT_TRUE(elapsed[0] >= 970000 && elapsed[0] <= 1030000);
     TEST_ASSERT_TRUE(elapsed[1] >= 970000 && elapsed[1] <= 1030000);
