@@ -120,7 +120,7 @@ int main(void)
     printf("SUB: Hello!!\r\n");
 
     assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true, true) == 0);
+    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true) == 0);
 
     esp_amp_rpc_client_cfg_t cfg = {
         .client_id = RPC_DEMO_CLIENT,

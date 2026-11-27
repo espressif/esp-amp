@@ -134,7 +134,7 @@ void app_main(void)
 {
     /* init esp amp */
     assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false, false) == 0);
+    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false) == 0);
 
     esp_amp_rpmsg_intr_enable(&rpmsg_dev);
 

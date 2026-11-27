@@ -86,7 +86,7 @@ void esp_amp_rpc_server_deinit(esp_amp_rpc_server_t server)
     // Drain pending messages to prevent resource leaks
     esp_amp_rpc_pkt_digest_t req_pkt_digest;
     while (queue && esp_amp_env_queue_recv(queue, &req_pkt_digest, 0) == 0) {
-        esp_amp_rpmsg_destroy(server_inst->rpmsg_dev, req_pkt_digest.pkt);
+        esp_amp_rpmsg_release_rx_buffer(server_inst->rpmsg_dev, req_pkt_digest.pkt);
     }
 
     esp_amp_env_enter_critical();
@@ -162,7 +162,7 @@ static void exec_cmd_and_send(esp_amp_rpc_server_inst_t *server_inst, esp_amp_rp
     memcpy(server_inst->req_buf, req_pkt->msg_data, req_buf_len);
 
     /* destroy request */
-    esp_amp_rpmsg_destroy(server_inst->rpmsg_dev, req_pkt);
+    esp_amp_rpmsg_release_rx_buffer(server_inst->rpmsg_dev, req_pkt);
 
     /* construct param cmd for service handler */
     esp_amp_rpc_cmd_t cmd = {
@@ -197,7 +197,8 @@ static void exec_cmd_and_send(esp_amp_rpc_server_inst_t *server_inst, esp_amp_rp
     /* only send response if response is needed */
     if (cmd.resp_len > 0) {
         uint16_t resp_pkt_buf_max_len = esp_amp_rpmsg_get_max_size(server_inst->rpmsg_dev);
-        uint8_t *resp_pkt_buf = esp_amp_rpmsg_create_message(server_inst->rpmsg_dev, resp_pkt_buf_max_len, ESP_AMP_RPMSG_DATA_DEFAULT);
+        void *resp_pkt_buf;
+        esp_amp_rpmsg_alloc_tx_buffer(server_inst->rpmsg_dev, resp_pkt_buf_max_len, &resp_pkt_buf);
         if (resp_pkt_buf == NULL) {
             return;
         }
@@ -235,7 +236,7 @@ static int IRAM_ATTR server_cb(void* data, uint16_t data_len, uint16_t src_addr,
 
     /* send request to server task. if queue is full or queue is NULL, destroy rpmsg message */
     if (server_inst->queue == NULL || (esp_amp_env_queue_send(server_inst->queue, &req_pkt_digest, 0) != 0)) {
-        esp_amp_rpmsg_destroy(server_inst->rpmsg_dev, data);
+        esp_amp_rpmsg_release_rx_buffer(server_inst->rpmsg_dev, data);
     }
     return ESP_AMP_RPC_OK;
 }

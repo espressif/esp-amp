@@ -44,7 +44,7 @@ int IRAM_ATTR rpmsg_test_ept_isr_ctx(void* msg_data, uint16_t data_len, uint16_t
     BaseType_t xHigherPriorityTaskWoken = pdFALSE;
     rpmsg_test_pars_t* pars = (rpmsg_test_pars_t*)rx_cb_data;
     if (xQueueSendFromISR(pars->q_handler, &msg_data, &xHigherPriorityTaskWoken) != pdTRUE) {
-        esp_amp_rpmsg_destroy(pars->rpmsg_dev, msg_data);
+        esp_amp_rpmsg_release_rx_buffer(pars->rpmsg_dev, msg_data);
     }
     portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
 
@@ -56,7 +56,7 @@ void ept0_task_ctx(void* arg)
     rpmsg_test_pars_t* pars = (rpmsg_test_pars_t*)arg;    void* data;
     TEST_ASSERT_EQUAL(pdTRUE, xQueueReceive(pars->q_handler, &data, portMAX_DELAY));
     printf("EPT0: Message from Sub core ==> %s\n", (char*)(data));
-    TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_destroy(pars->rpmsg_dev, data));
+    TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_release_rx_buffer(pars->rpmsg_dev, data));
 
     TEST_ASSERT_EQUAL(pdTRUE, xSemaphoreGive(pars->sem_handler));
     vTaskDelete(NULL);
@@ -67,9 +67,8 @@ void ept1_task_ctx(void* arg)
     rpmsg_test_pars_t* pars = (rpmsg_test_pars_t*)arg;    void* data;
     TEST_ASSERT_EQUAL(pdTRUE, xQueueReceive(pars->q_handler, &data, portMAX_DELAY));
     printf("EPT1: Message from Sub core ==> %s\n", (char*)(data));
-    TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_destroy(pars->rpmsg_dev, data));
-    data = esp_amp_rpmsg_create_message(pars->rpmsg_dev, 32, ESP_AMP_RPMSG_DATA_DEFAULT);
-    TEST_ASSERT_NOT_NULL(data);
+    TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_release_rx_buffer(pars->rpmsg_dev, data));
+    TEST_ESP_OK(esp_amp_rpmsg_alloc_tx_buffer(pars->rpmsg_dev, 32, &data));
     snprintf(data, 30, "Rsp from EPT1: 1");
     TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_send_nocopy(pars->rpmsg_dev, pars->rpmsg_ept, 0, data, 30));
 
@@ -99,15 +98,16 @@ void ept2_task_ctx(void* arg)
         }
 
         algo_counter = !algo_counter;
-        int* data = (int*)(esp_amp_rpmsg_create_message(pars->rpmsg_dev, sizeof(int) * 2, ESP_AMP_RPMSG_DATA_DEFAULT));
-        TEST_ASSERT_NOT_NULL(data);
+        void *buffer;
+        TEST_ESP_OK(esp_amp_rpmsg_alloc_tx_buffer(pars->rpmsg_dev, sizeof(int) * 2, &buffer));
+        int *data = buffer;
         data[0] = a;
         data[1] = b;
         TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_send_nocopy(pars->rpmsg_dev, pars->rpmsg_ept, dst_addr, data, sizeof(int) * 2));
         printf("Sending requests successfully. Waiting for response\n");
         TEST_ASSERT_EQUAL(pdTRUE, xQueueReceive(pars->q_handler, &result, portMAX_DELAY));
         TEST_ASSERT_EQUAL(c, *result);
-        TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_destroy(pars->rpmsg_dev, result));
+        TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_release_rx_buffer(pars->rpmsg_dev, result));
     }
 
     TEST_ASSERT_EQUAL(pdTRUE, xSemaphoreGive(pars->sem_handler));
@@ -123,7 +123,7 @@ TEST_CASE("rpmsg transport layer test between main-core and sub-core", "[esp_amp
     /* init transport layer */
     esp_amp_rpmsg_dev_t* rpmsg_dev = (esp_amp_rpmsg_dev_t*)(malloc(sizeof(esp_amp_rpmsg_dev_t)));
     TEST_ASSERT_NOT_NULL(rpmsg_dev);
-    TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_main_init(rpmsg_dev, 16, 64, false, false));
+    TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_main_init(rpmsg_dev, 16, 64, false));
 
     /* create FreeRTOS Queue */
     QueueHandle_t ept0_msg_q = xQueueCreate(32, sizeof(void*));

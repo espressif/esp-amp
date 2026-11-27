@@ -25,7 +25,7 @@ static void __attribute__((constructor)) capture_cpu1_startup(void)
     constructor_cpu1_stalled = REG_GET_BIT(HP_SYSTEM_CPU_CORESTALLED_ST_REG, HP_SYSTEM_REG_CORE1_CORESTALLED_ST);
 }
 
-TEST_CASE("P4 child is prepared before user constructors", "[esp_amp]")
+TEST_CASE("P4 subcore is prepared before user constructors", "[esp_amp]")
 {
     TEST_ASSERT_NOT_EQUAL(0, constructor_cpu1_clock);
     TEST_ASSERT_EQUAL_UINT(0, constructor_cpu1_reset);

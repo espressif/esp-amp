@@ -29,7 +29,7 @@ static int ept0_cb(void *msg_data, uint16_t data_len, uint16_t src_addr, void *r
     (void)data_len;
     (void)src_addr;
     (void)rx_cb_data;
-    esp_amp_rpmsg_destroy(&rpmsg_dev, msg_data);
+    esp_amp_rpmsg_release_rx_buffer(&rpmsg_dev, msg_data);
     return 0;
 }
 
@@ -41,7 +41,7 @@ int main(void)
     assert(esp_amp_init() == 0);
 
     /* init RPMsg transport */
-    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true, true) == 0);
+    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true) == 0);
 
     /* create endpoint 0 with simple RX validator */
     esp_amp_rpmsg_create_endpoint(&rpmsg_dev, 0, ept0_cb, NULL, &ept0);
@@ -57,11 +57,11 @@ int main(void)
         }
 
         /* send */
-        simple_msg_t *m =
-            (simple_msg_t *)esp_amp_rpmsg_create_message(&rpmsg_dev, sizeof(simple_msg_t), ESP_AMP_RPMSG_DATA_DEFAULT);
-        if (!m) {
+        void *buffer;
+        if (esp_amp_rpmsg_alloc_tx_buffer(&rpmsg_dev, sizeof(simple_msg_t), &buffer) != ESP_OK) {
             continue;
         }
+        simple_msg_t *m = buffer;
         m->magic = MAGIC_TAG;
         m->from = FROM_SUB;
         m->idx = i;

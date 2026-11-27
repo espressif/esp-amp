@@ -89,7 +89,7 @@ int main(void)
     printf("SUB: Hello!!\r\n");
 
     assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true, true) == 0);
+    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true) == 0);
 
     /* notify link up with main core */
     esp_amp_event_notify(EVENT_SUBCORE_READY);

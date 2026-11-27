@@ -1,32 +1,25 @@
-| Supported Targets | ESP32-C5 | ESP32-C6 | ESP32-P4 |
-| ----------------- | ----- | ----- | ----- |
+# RPMsg addition clients
 
-# ESP-AMP RPMsg
+Three maincore tasks each send three additions to one subcore endpoint. Each task opens its own endpoint, sends the round number and its fixed operand, and checks the reply in its own FreeRTOS inbox. Clients 2 and 3 start first. Client 4 joins later. The subcore replies immediately to the source address of every request. Both profiles produce the same nine sums.
 
-This example demonstrates how to use ESP-AMP RPMsg to send messages between endpoints on maincore and endpoint on subcore.
+## Run
 
-## How to use example
+With ESP-IDF exported, set `TARGET` and `PORT` for the board.
 
-Run the following command to build and flash:
-
-``` shell
-source ${IDF_PATH}/export.sh
-idf.py set-target <target>
-idf.py build
-idf.py flash monitor
+```sh
+idf.py set-target "$TARGET"
+idf.py -p "$PORT" build flash monitor
 ```
 
-You should see the following output:
+### Reload the subcore
 
-``` shell
-Main core started!
-Demonstrating interrupt-based RPMsg handling on maincore
-EPT0: Message from Sub core ==> Normal Msg: 0
-Generating 933 x 743 = 693219
+```sh
+idf.py -B build/reload -DIDF_TARGET="$TARGET" -DSDKCONFIG="$PWD/build/reload/sdkconfig" -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.reload" build
+idf.py -B build/reload -p "$PORT" flash monitor
 ```
 
-### Change the default message handling behavior of RPMsg
+In the reload profile the supervisor closes the queue pair and posts `LINK_DOWN` to each registered inbox before the late client joins. It stops the subcore, waits for the active tasks to delete their endpoints, then rebuilds RPMsg and starts the same image. A task can open an endpoint when the queues are attached and the subcore has announced its addition service. An interrupted client resumes at its first unfinished addition. Repeating an addition is safe because it has no side effects.
 
-RPMsg supports interrupt-based and polling-based message handling. This example demonstrates both. By default, it uses interrupt-based message handling.
+Compare `client_task()` with `supervisor_task()` in the [maincore example](maincore/main/app_main.c). The client chooses the operands and checks the result. The supervisor owns queue and RPMsg lifetime and discovers active clients from their registrations. The [subcore handler](subcore/main/main.c) uses the same request format and reply in both profiles.
 
-You can change the behavior on either side by modifying `EXAMPLE_RPMSG_ENABLE_INTERRUPT_ON_MAINCORE` and `EXAMPLE_RPMSG_ENABLE_INTERRUPT_ON_SUBCORE` in `sdkconfig`.
+Select interrupt or polling RX in each core's example configuration. To verify either profile, run `pytest -s pytest_rpmsg_send_recv.py --target "$TARGET" --port "$PORT" --embedded-services esp,idf --build-dir "$BUILD_DIR"` against its build directory.

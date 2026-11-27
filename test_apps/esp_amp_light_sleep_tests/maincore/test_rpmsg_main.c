@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2025-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -62,7 +62,7 @@ static int IRAM_ATTR ept_rx_isr(void *msg_data, uint16_t data_len, uint16_t src_
     rx_ctx_t *ctx = (rx_ctx_t *)rx_cb_data;
     BaseType_t hpw = pdFALSE;
     if (xQueueSendFromISR(ctx->q_rx, &msg_data, &hpw) != pdTRUE) {
-        esp_amp_rpmsg_destroy(ctx->rpmsg_dev, msg_data);
+        esp_amp_rpmsg_release_rx_buffer(ctx->rpmsg_dev, msg_data);
     }
     portYIELD_FROM_ISR(hpw);
     return 0;
@@ -86,11 +86,37 @@ static void rx_task(void *arg)
         expected_idx++;
 
         printf("%d: maincore recieved message<magic=%x from=%d idx=%d> from subcore\n", i, m->magic, m->from, m->idx);
-        TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_destroy(ctx->rpmsg_dev, m));
+        TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_release_rx_buffer(ctx->rpmsg_dev, m));
     }
 
     xSemaphoreGive(ctx->done);
     vTaskDelete(NULL);
+}
+
+TEST_CASE("RPMsg retries both IDs after RTC descriptors do not fit", "[esp_amp]")
+{
+    const esp_amp_sys_info_id_t main_to_sub = 0x680, sub_to_main = 0x681;
+    esp_amp_rpmsg_dev_t dev = {0};
+    esp_amp_queue_pair_t pair = {0};
+    TEST_ESP_OK(esp_amp_init());
+
+    /* Even an empty RTC pool cannot hold this many descriptors. Both payloads fit in HP RAM. */
+    const uint16_t slots = CONFIG_ESP_AMP_RTC_SHARED_MEM_SIZE / sizeof(esp_amp_queue_desc_t) + 1;
+    esp_amp_queue_pair_config_t config = {
+        .main_to_sub_id = main_to_sub, .sub_to_main_id = sub_to_main, .intr_id = SW_INTR_RESERVED_ID_RPMSG,
+        .queue_len = slots, .item_size = 16,
+    };
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NO_MEM, esp_amp_queue_pair_init(&pair, &config));
+    TEST_ASSERT_NULL(esp_amp_sys_info_get(main_to_sub, NULL, SYS_INFO_CAP_HP));
+    TEST_ASSERT_NULL(esp_amp_sys_info_get(sub_to_main, NULL, SYS_INFO_CAP_HP));
+    TEST_ASSERT_NULL(esp_amp_sys_info_get(main_to_sub, NULL, SYS_INFO_CAP_RTC));
+
+    config.queue_len = 2;
+    TEST_ESP_OK(esp_amp_queue_pair_init(&pair, &config));
+    TEST_ESP_OK(esp_amp_rpmsg_init(&dev, &pair));
+    TEST_ASSERT_EQUAL_PTR(pair.tx.desc, esp_amp_sys_info_get(main_to_sub, NULL, SYS_INFO_CAP_RTC));
+    TEST_ASSERT_NOT_NULL(esp_amp_sys_info_get(main_to_sub, NULL, SYS_INFO_CAP_HP));
+    TEST_ASSERT_NOT_NULL(esp_amp_sys_info_get(sub_to_main, NULL, SYS_INFO_CAP_HP));
 }
 
 TEST_CASE("rpmsg poll and recieve from subcore behaves correctly during maincore light sleep", "[esp_amp]")
@@ -101,7 +127,7 @@ TEST_CASE("rpmsg poll and recieve from subcore behaves correctly during maincore
     /* init RPMsg transport */
     esp_amp_rpmsg_dev_t *rpmsg_dev = (esp_amp_rpmsg_dev_t *)malloc(sizeof(esp_amp_rpmsg_dev_t));
     TEST_ASSERT_NOT_NULL(rpmsg_dev);
-    TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_main_init(rpmsg_dev, 16, 64, false, false));
+    TEST_ASSERT_EQUAL(0, esp_amp_rpmsg_main_init(rpmsg_dev, 16, 64, false));
 
     /* endpoint 0 + RX queue/semaphore */
     QueueHandle_t q_rx = xQueueCreate(8, sizeof(void *));

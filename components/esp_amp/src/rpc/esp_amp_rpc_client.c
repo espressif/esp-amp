@@ -36,7 +36,7 @@ static int IRAM_ATTR client_cb(void* data, uint16_t data_len, uint16_t src_addr,
         client_inst->pending_cmd = NULL; /* clear pending command */
     }
 
-    esp_amp_rpmsg_destroy(client_inst->rpmsg_dev, data);
+    esp_amp_rpmsg_release_rx_buffer(client_inst->rpmsg_dev, data);
     return ESP_AMP_RPC_OK;
 }
 
@@ -97,7 +97,8 @@ int esp_amp_rpc_client_execute_cmd(esp_amp_rpc_client_t client, esp_amp_rpc_cmd_
         return ESP_AMP_RPC_ERR_INVALID_SIZE;
     }
     uint16_t req_pkt_len = cmd->req_len + sizeof(esp_amp_rpc_pkt_t);
-    uint8_t *req_pkt_buf = (uint8_t *)esp_amp_rpmsg_create_message(client_inst->rpmsg_dev, req_pkt_len, ESP_AMP_RPMSG_DATA_DEFAULT);
+    void *req_pkt_buf;
+    esp_amp_rpmsg_alloc_tx_buffer(client_inst->rpmsg_dev, req_pkt_len, &req_pkt_buf);
     if (req_pkt_buf == NULL) {
         if (esp_amp_rpmsg_get_max_size(client_inst->rpmsg_dev) < req_pkt_len) {
             return ESP_AMP_RPC_ERR_INVALID_SIZE; /* buffer cannot fit */

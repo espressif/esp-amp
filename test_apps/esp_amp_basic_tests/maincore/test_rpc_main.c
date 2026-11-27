@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -32,7 +32,7 @@ TEST_CASE("RPC client init/deinit", "[esp_amp]")
     TEST_ASSERT_NOT_NULL(rpmsg_dev);
 
     TEST_ASSERT(esp_amp_init() == 0);
-    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 64, false, false) == 0);
+    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 64, false) == 0);
 
     esp_amp_rpc_client_stg_t rpc_client_stg;
     esp_amp_rpc_client_cfg_t cfg = {
@@ -67,7 +67,7 @@ TEST_CASE("RPC server init/deinit", "[esp_amp]")
     TEST_ASSERT_NOT_NULL(rpmsg_dev);
 
     TEST_ASSERT(esp_amp_init() == 0);
-    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 64, false, false) == 0);
+    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 64, false) == 0);
 
     esp_amp_rpc_server_stg_t rpc_server_stg;
     uint8_t req_buf[64];
@@ -133,7 +133,7 @@ TEST_CASE("RPC server add/del service", "[esp_amp]")
     TEST_ASSERT_NOT_NULL(rpmsg_dev);
 
     TEST_ASSERT(esp_amp_init() == 0);
-    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 64, false, false) == 0);
+    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 64, false) == 0);
 
     /* init server */
     esp_amp_rpc_server_stg_t rpc_server_stg;
@@ -177,7 +177,7 @@ TEST_CASE("RPC client exec cmd", "[esp_amp]")
     TEST_ASSERT_NOT_NULL(rpmsg_dev);
 
     TEST_ASSERT(esp_amp_init() == 0);
-    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 64, false, false) == 0);
+    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 64, false) == 0);
 
     esp_amp_rpc_client_stg_t rpc_client_stg;
     esp_amp_rpc_client_cfg_t cfg = {
@@ -237,7 +237,7 @@ TEST_CASE("RPC invalid cmd test", "[esp_amp]")
 
     /* init esp amp */
     assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false, false) == 0);
+    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false) == 0);
     esp_amp_rpmsg_intr_enable(&rpmsg_dev);
 
     /* Load firmware & start subcore */
@@ -278,7 +278,7 @@ TEST_CASE("RPC response buffer truncation", "[esp_amp]")
 
     /* init esp amp */
     assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false, false) == 0);
+    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false) == 0);
     esp_amp_rpmsg_intr_enable(&rpmsg_dev);
 
     /* Load firmware & start subcore */
@@ -336,7 +336,7 @@ TEST_CASE("RPC request length overflow detection", "[esp_amp]")
     TEST_ASSERT_NOT_NULL(rpmsg_dev);
 
     TEST_ASSERT(esp_amp_init() == 0);
-    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 128, false, false) == 0);
+    TEST_ASSERT(esp_amp_rpmsg_main_init(rpmsg_dev, 32, 128, false) == 0);
 
     esp_amp_rpc_client_stg_t rpc_client_stg;
     esp_amp_rpc_client_cfg_t cfg = {
@@ -370,7 +370,7 @@ TEST_CASE("RPC message ID wraparound", "[esp_amp]")
 
     /* init esp amp */
     assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false, false) == 0);
+    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false) == 0);
     esp_amp_rpmsg_intr_enable(&rpmsg_dev);
 
     /* Load firmware & start subcore */
@@ -426,7 +426,7 @@ TEST_CASE("RPC packet full size test", "[esp_amp]")
 
     /* init esp amp with larger buffers */
     assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false, false) == 0);
+    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false) == 0);
     esp_amp_rpmsg_intr_enable(&rpmsg_dev);
 
     /* Load firmware & start subcore */
@@ -489,7 +489,7 @@ TEST_CASE("RPC stress test and rapid commands", "[esp_amp]")
 
     /* init esp amp */
     assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 16, 128, false, false) == 0);
+    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 16, 128, false) == 0);
     esp_amp_rpmsg_intr_enable(&rpmsg_dev);
 
     /* Load firmware & start subcore */
@@ -534,8 +534,7 @@ TEST_CASE("RPC stress test and rapid commands", "[esp_amp]")
             ulTaskNotifyTake(true, pdMS_TO_TICKS(100));  // Short timeout for rapid testing
             if (cmd.status == ESP_AMP_RPC_STATUS_OK && resp_data == req_data) {
                 success_count++;
-            }
-            else if (cmd.status == ESP_AMP_RPC_STATUS_PENDING) {
+            } else if (cmd.status == ESP_AMP_RPC_STATUS_PENDING) {
                 esp_amp_rpc_client_abort_cmd(client, &cmd); /* abort command if timeout */
             }
         }

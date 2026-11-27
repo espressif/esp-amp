@@ -1,11 +1,17 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
 
+/**
+ * @file esp_amp_rpmsg.h
+ * @brief RPMsg devices, endpoints and payload ownership.
+ */
+
 #pragma once
 
+#include "sdkconfig.h"
 #include "stdint.h"
 #include "stdbool.h"
 #include "esp_amp_queue.h"
@@ -16,262 +22,193 @@
 extern "C" {
 #endif
 
+/** @brief Default wire flags for an RPMsg payload. */
 #define ESP_AMP_RPMSG_DATA_DEFAULT      (uint16_t)(0x0)
 
+/** @brief Reserved system print endpoint address. */
 #define ESP_AMP_RPMSG_RESERVED_EPT_SYS_PRT      (uint16_t)(UINT16_MAX)
 
+/** @brief Header preceding each RPMsg payload in the ring. */
 typedef struct esp_amp_rpmsg_head_t {
-    uint16_t src_addr;                  /* source endpoint address */
-    uint16_t dst_addr;                  /* destination endpoint address */
-    uint16_t data_len;                  /* length of rpmsg data */
-    uint16_t data_flags;                /* msg_data field property flags*/
+    uint16_t src_addr; /**< Sending endpoint address. */
+    uint16_t dst_addr; /**< Destination endpoint address. */
+    uint16_t data_len; /**< Payload length in bytes. */
+    uint16_t data_flags; /**< Payload flags. */
 } esp_amp_rpmsg_head_t;
 
+/** @brief RPMsg header and inline payload. */
 typedef struct esp_amp_rpmsg_t {
-    esp_amp_rpmsg_head_t msg_head;      /* rpmsg head */
-    uint8_t msg_data[1];                /* rpmsg data */
+    esp_amp_rpmsg_head_t msg_head; /**< Wire header. */
+    uint8_t msg_data[1]; /**< Start of the inline payload. */
 } esp_amp_rpmsg_t;
 
+/**
+ * @brief Receives a borrowed payload in the poller or RX ISR. Return it once with
+ *     esp_amp_rpmsg_release_rx_buffer() after its last read.
+ */
 typedef int (*esp_amp_ept_cb_t)(void* msg_data, uint16_t data_len, uint16_t src_addr, void* rx_cb_data);
 
+/** @brief Caller-owned storage for one local RPMsg address. */
 typedef struct esp_amp_rpmsg_ept_t {
-    esp_amp_ept_cb_t rx_cb;     /* ISR callback function */
-    void* rx_cb_data;                       /* ISR callback data */
-    struct esp_amp_rpmsg_ept_t* next_ept;    /* Pointer to the next endpoint*/
-    uint16_t addr;                          /* endpoint address */
+    esp_amp_ept_cb_t rx_cb; /**< Receive callback, or NULL to discard incoming packets. */
+    void* rx_cb_data; /**< Caller context for rx_cb. */
+    struct esp_amp_rpmsg_ept_t* next_ept; /**< Next registered endpoint. */
+    uint16_t addr; /**< Local endpoint address. */
 } esp_amp_rpmsg_ept_t;
 
+/** @brief Local RPMsg device bound to a queue pair. */
 typedef struct esp_amp_rpmsg_dev_t {
-    esp_amp_queue_t* rx_queue;
-    esp_amp_queue_t* tx_queue;
-    esp_amp_rpmsg_ept_t* ept_list;
-    esp_amp_queue_ops_t queue_ops;
+    esp_amp_queue_pair_t *pair; /**< Bound local queue pair. */
+    esp_amp_rpmsg_ept_t* ept_list; /**< Local endpoint list. */
+    esp_amp_queue_ops_t queue_ops; /**< Operations used to access the rings. */
 } esp_amp_rpmsg_dev_t;
 
-/* RPMsg Endpoint Management API */
+/**
+ * @brief Bind a zero-initialized device to an initialized queue pair in polling mode.
+ *
+ * Serialize lifecycle calls. Call esp_amp_rpmsg_intr_enable() for interrupt-driven RX.
+ * @return ESP_OK on success, or an error for invalid arguments, queue state or payload capacity.
+ */
+esp_err_t esp_amp_rpmsg_init(esp_amp_rpmsg_dev_t *dev, esp_amp_queue_pair_t *pair);
 
 /**
+ * @brief Detach a local device while preserving both rings and their pending packets.
  *
- * Create an endpoint with specific address
- * @param rpmsg_device      rpmsg context
- * @param ept_addr          endpoint address the created endpoint will have
- * @param ept_rx_cb         endpoint callback triggered in ISR context when receiving incoming messages, set to NULL if don't need
- * @param ept_rx_cb_data    endpoint data pointer saved in endpoint data structure, passed to the callback function when invoked
- * @param ept_ctx           allocated endpoint data structure in advance
+ * Stop local senders and pollers, return buffers and delete endpoints first.
+ * @retval ESP_OK Detached.
+ * @retval ESP_ERR_NOT_FINISHED Return outstanding buffers and retry.
+ * @retval ESP_ERR_INVALID_STATE Device still has endpoints or cannot detach.
+ * @retval ESP_ERR_INVALID_ARG NULL device.
+ */
+esp_err_t esp_amp_rpmsg_deinit(esp_amp_rpmsg_dev_t *dev);
+
+/**
+ * @brief Register a local destination before its first incoming packet.
  *
- * @retval NULL         endpoint with corresponding address exist, or ept_ctx is NULL
- * @retval ept_ctx      the same pointer as `ept_ctx` passed in
- *
- * @note Create an endpoint with specific `ept_addr` and callback function(`ept_rx_cb`).
- *       `ept_rx_cb_data` will be saved in this endpoint data structure and passed to the callback function when invoked.
- *       `ept_ctx` should be statically or dynamically allocated in advance.
- * @note This API MUST NOT be called in interrupt context.
+ * Call outside interrupt context. Serialize endpoint changes with any separate polling task.
+ * @param rpmsg_device Local device.
+ * @param ept_addr Unique local address.
+ * @param ept_rx_cb Callback invoked by the poller or RX ISR, or NULL to discard incoming packets.
+ * @param ept_rx_cb_data Callback context.
+ * @param ept_ctx Caller-owned endpoint storage, valid until deletion.
+ * @return ept_ctx on success, or NULL if storage is NULL or the address is in use.
  */
 esp_amp_rpmsg_ept_t* esp_amp_rpmsg_create_endpoint(esp_amp_rpmsg_dev_t* rpmsg_device, uint16_t ept_addr, esp_amp_ept_cb_t ept_rx_cb, void* ept_rx_cb_data, esp_amp_rpmsg_ept_t* ept_ctx);
 
-
 /**
- * Delete an endpoint with specific address
- * @param rpmsg_device      rpmsg context
- * @param ept_addr          the address of endpoint which should be deleted
+ * @brief Remove a local endpoint outside interrupt context.
  *
- * @retval NULL             the endpoint with corresponding `ept_addr` doesn't exist
- * @retval ept_ctx          the pointer to the deleted endpoint data structure
- *
- * @note This API MUST NOT be called in interrupt context.
+ * Serialize deletion with polling. Wait for active callbacks before reusing endpoint storage or callback
+ * context.
+ * @return The removed endpoint, or NULL if the address was absent.
  */
 esp_amp_rpmsg_ept_t* esp_amp_rpmsg_delete_endpoint(esp_amp_rpmsg_dev_t* rpmsg_device, uint16_t ept_addr);
 
-
 /**
- * Rebind an existing endpoint to different callback function and data pointer
- * @param rpmsg_device      rpmsg context
- * @param ept_addr          the address of endpoint which should be rebound
- * @param ept_rx_cb         new endpoint callback function
- * @param ept_rx_cb_data    new endpoint data pointer, passed to the callback function when invoked
+ * @brief Replace a local endpoint callback and its context outside interrupt context.
  *
- * @retval NULL             the endpoint with corresponding `ept_addr` doesn't exist
- * @retval ept_ctx          the pointer to the rebound endpoint data structure
- *
- * @note This API MUST NOT be called in interrupt context.
+ * Serialize with polling before releasing the old callback context.
+ * @return The updated endpoint, or NULL if the address was absent.
  */
 esp_amp_rpmsg_ept_t* esp_amp_rpmsg_rebind_endpoint(esp_amp_rpmsg_dev_t* rpmsg_device, uint16_t ept_addr, esp_amp_ept_cb_t ept_rx_cb, void* ept_rx_cb_data);
 
 /**
- * Search for an endpoint with specific address
- * @param rpmsg_device      rpmsg context
- * @param ept_addr          the address of endpoint
- *
- * @retval NULL             the endpoint with corresponding `ept_addr` doesn't exist
- * @retval ept_ctx          the pointer to the corresponding endpoint data structure
- *
- * @note This API MUST NOT be called in interrupt context.
+ * @brief Find a local endpoint by address outside interrupt context.
+ * @return The registered endpoint, or NULL if absent.
  */
 esp_amp_rpmsg_ept_t* esp_amp_rpmsg_search_endpoint(esp_amp_rpmsg_dev_t* rpmsg_device, uint16_t ept_addr);
 
-
 /**
- * Poll the next available rpmsg and execute corresponding callback function if necessary
- *
- * @param rpmsg_dev         rpmsg context
- *
- * @retval -1               no more available rpmsg to process at this time
- * @retval 0                successfully polled and processed one rpmsg, maybe still available rpmsg left, should poll again
- *
- * @note Should only be called when using polling mechanism.
+ * @brief Dispatch one queued packet in the calling context.
+ * @retval 0 Consumed one packet. Poll again to drain the ring.
+ * @retval -1 No packet available.
+ * @retval ESP_AMP_ERR_LINK_DOWN RX closed or awaiting peer attachment.
  */
 int esp_amp_rpmsg_poll(esp_amp_rpmsg_dev_t* rpmsg_dev);
 
-
-/* RPMsg send API */
-
 /**
- * Create and return a rpmsg buffer to read/write in place and then send with no-copy
- * @param rpmsg_dev         rpmsg context
- * @param nbytes            number of maximum bytes which you want to send with rpmsg
- * @param flags             currently reserved, should always set to ESP_AMP_RPMSG_DATA_DEFAULT
- *
- * @retval NULL             no available buffer to use / message size is larger than the maximum settings (can use esp_amp_rpmsg_get_max_size to check)
- * @retval void* ptr        successfully get the pointer to the data buffer for read/write (should be subsequently sent with nocopy version API)
- *
- * @note Must be used along with esp_amp_rpmsg_send_nocopy().
- * @note If used incorrectly with esp_amp_rpmsg_send(), the allocated buffer will never be able to be used again
- * @note Once calling this function successfully and get the data buffer pointer, the buffer MUST be sent subsequently with nocopy version API.
- *       Otherwise, the allocated buffer will never be able to be used again
- * @note This API can be called in interrupt context.
+ * @brief Borrow a writable payload for esp_amp_rpmsg_send_nocopy(). May be called from an ISR.
+ * @param dev Local device.
+ * @param nbytes Requested payload bytes.
+ * @param[out] payload Writable address on success, NULL on failure.
+ * @retval ESP_OK Payload reserved.
+ * @retval ESP_ERR_NOT_FOUND TX ring full.
+ * @retval ESP_AMP_ERR_LINK_DOWN Managed TX link closed.
+ * @retval ESP_ERR_INVALID_SIZE Payload exceeds the limit.
+ * @retval ESP_ERR_INVALID_STATE Device detached.
+ * @retval ESP_ERR_INVALID_ARG NULL device or output pointer.
  */
-void* esp_amp_rpmsg_create_message(esp_amp_rpmsg_dev_t* rpmsg_dev, uint32_t nbytes, uint16_t flags);
+esp_err_t esp_amp_rpmsg_alloc_tx_buffer(esp_amp_rpmsg_dev_t *dev, uint32_t nbytes, void **payload);
 
 /**
- * Send the data buffer(rpmsg) allocated with `esp_amp_rpmsg_create_message()` to the other side without copy
+ * @brief Publish a payload borrowed with esp_amp_rpmsg_alloc_tx_buffer(). May be called from an ISR.
  *
- * @param rpmsg_dev         rpmsg context
- * @param ept               pointer to endpoint context, indicating the identity of sender
- * @param dst_addr          destination address of the target endpoint to send
- * @param data              pointer to the data buffer allocated by esp_amp_rpmsg_send()
- * @param data_len          the size of data to send(byte), this should be smaller or equal to the "nbytes" when allocating the data buffer
- *
- * @retval 0                successfully send the data buffer to the other side
- * @retval -1               fatal error happens internally / data_len is larger than the maximum settings (can use esp_amp_rpmsg_get_max_size to check)
- *
- * @note MUST be used along with the buffer allocated by `esp_amp_rpmsg_create_message()`. Otherwise, it will cause UNDEFINED BEHAVIOR!
- * @note This API should ALWAYS succeed and return immediately if used correctly. Any errors reported by this API indicate the fatal error of rpmsg framework
- * @note This API can be called in interrupt context.
+ * Use at most the reserved length. After publication the sender must stop using the buffer.
+ * @retval ESP_OK Published and notification succeeded if enabled.
+ * @retval ESP_AMP_ERR_LINK_DOWN Unpublished. Return the borrow with esp_amp_rpmsg_release_tx_buffer().
+ * @return Other errors include an oversized payload or a notification failure after publication.
  */
 int esp_amp_rpmsg_send_nocopy(esp_amp_rpmsg_dev_t* rpmsg_dev, esp_amp_rpmsg_ept_t* ept, uint16_t dst_addr, void* data, uint16_t data_len);
 
 /**
- * Sending the data to the other side with copy
+ * @brief Return an unpublished payload obtained from esp_amp_rpmsg_alloc_tx_buffer(). May be called from an ISR.
  *
- * @param rpmsg_dev         rpmsg context
- * @param ept               pointer to endpoint context, indicating the identity of sender
- * @param dst_addr          destination address of the target endpoint to send
- * @param data              pointer to the data to be sent, MUST NOT be allocated by esp_amp_rpmsg_send()
- * @param data_len          the size of data to send(byte), this should be smaller than the maximum settings (can use esp_amp_rpmsg_get_max_size to check)
- *
- * @retval 0                successfully copy and send the data
- * @retval -1               data_len exceeds the maximum settings (can use esp_amp_rpmsg_get_max_size() to check), or there is no available buffer for use at present (should retry later)
+ * Finish all writes before calling. Works while the link is open or after closing a managed link. Success
+ * ends the borrow.
+ * @retval ESP_OK Buffer returned.
+ * @retval ESP_ERR_INVALID_ARG NULL device or payload, or payload is not currently borrowed.
+ * @retval ESP_ERR_INVALID_STATE Device detached or no TX borrow is outstanding.
+ */
+esp_err_t esp_amp_rpmsg_release_tx_buffer(esp_amp_rpmsg_dev_t *dev, void *payload);
 
- * @note This API will internally allocate the rpmsg data buffer, copy the data from user-provided pointer to the rpmsg data buffer, and then send it.
- * @note MUST be used standalone and without invoking `esp_amp_rpmsg_create_message()`. Otherwise, the buffer allocated by `esp_amp_rpmsg_create_message()` will never be able to be used again
- * @note This API can be used in interrupt context
+/**
+ * @brief Copy and send a caller-owned payload. May be called from an ISR.
+ *
+ * The caller retains its source buffer. A failed notification may follow successful publication.
+ * @retval ESP_OK Published and notification succeeded if enabled.
+ * @retval ESP_AMP_ERR_LINK_DOWN Closed before publication.
+ * @retval ESP_FAIL Invalid payload or no TX buffer available.
+ * @return Other errors from queue publication or peer notification.
  */
 int esp_amp_rpmsg_send(esp_amp_rpmsg_dev_t* rpmsg_dev, esp_amp_rpmsg_ept_t* ept, uint16_t dst_addr, void* data, uint16_t data_len);
 
-/**
- * Get the maximum settings of data size which one rpmsg can send at most
- * @param rpmsg_dev         rpmsg context
- *
- * @retval size             maximum data size one rpmsg can send
- *
- * @note This API can be used in interrupt context
- */
+/** @brief Get the maximum payload size in bytes for an initialized device. May be called from an ISR. */
 uint16_t esp_amp_rpmsg_get_max_size(esp_amp_rpmsg_dev_t* rpmsg_dev);
 
 /**
- * Destroy(free) the rpmsg buffer after use
+ * @brief Return a payload received by an endpoint after its last read.
  *
- * @param rpmsg_dev         rpmsg context
- * @param msg_data          pointer to the allocated rpmsg buffer
- *
- * @retval 0                successfully destroy(free) the allocated rpmsg buffer
- * @retval -1               fatal error happens internally
- *
- * @note MUST be called by receiver after using the rpmsg data buffer. Otherwise, the buffer will never be able to be used again
- * @note Invoking the API on sender side or destroying rpmsg data more than once leads to UNDEFINED BEHAVIOR
- * @note This API should ALWAYS succeed and return immediately if used correctly. Any errors reported by this API indicate the fatal error of rpmsg framework
- * @note This API can be used in interrupt context
+ * May be called from an ISR or after link closure. Return it before device deinit.
+ * @return ESP_OK on success, or an error if the device or buffer is invalid.
  */
-int esp_amp_rpmsg_destroy(esp_amp_rpmsg_dev_t* rpmsg_dev, void* msg_data);
+esp_err_t esp_amp_rpmsg_release_rx_buffer(esp_amp_rpmsg_dev_t *dev, void *payload);
 
 /**
- * Initialize the rpmsg framework on main-core
- * @param rpmsg_dev         rpmsg context, should be allocated in advance, either statically or dynamically
- * @param queue_len         the length of `Virtqueue` (number of entries, decide how many rpmsg can be sending/using simultaneously)
- * @param queue_item_size   the maximum size of each `Virtqueue` element (the maximum size of one rpmsg(including header))
- * @param notify            whether to notify the other side after sending the data (send software interrupt)
- * @param poll              whether to use the polling mechanism on this specific core, if set to false, then `esp_amp_rpmsg_intr_enable()` MUST be called later
- * @param sysinfo_id        sysinfo id of shared memory allocated for rpmsg queue buffer
+ * @brief Create a one-shot maincore device on the reserved ring IDs.
  *
- * @retval 0                successfully initialize the rpmsg framework
- * @retval -1               failed to initialize
- *
- * @note this api MUST be called before any other rpmsg APIs on maincore
+ * Set notify to signal the peer after sending. Poll locally or enable RX interrupts after registering
+ * destinations.
+ * @return Zero on success, or -1 on failure.
  */
-int esp_amp_rpmsg_main_init_by_id(esp_amp_rpmsg_dev_t* rpmsg_dev, esp_amp_queue_t rpmsg_vqueue[], uint16_t queue_len, uint16_t queue_item_size, bool notify, bool poll, esp_amp_sys_info_id_t sysinfo_id);
+int esp_amp_rpmsg_main_init(esp_amp_rpmsg_dev_t *dev, uint16_t queue_len, uint16_t item_size, bool notify);
 
 /**
- * Initialize the rpmsg framework on main-core
- * @param rpmsg_dev         rpmsg context, should be allocated in advance, either statically or dynamically
- * @param queue_len         the length of `Virtqueue` (number of entries, decide how many rpmsg can be sending/using simultaneously)
- * @param queue_item_size   the maximum size of each `Virtqueue` element (the maximum size of one rpmsg(including header))
- * @param notify            whether to notify the other side after sending the data (send software interrupt)
- * @param poll              whether to use the polling mechanism on this specific core, if set to false, then `esp_amp_rpmsg_intr_enable()` MUST be called later
+ * @brief Attach a one-shot subcore device to the reserved ring IDs.
  *
- * @retval 0                successfully initialize the rpmsg framework
- * @retval -1               failed to initialize
- *
- * @note this api MUST be called before any other rpmsg APIs on maincore
+ * Set notify to signal the peer after sending. Poll locally or enable RX interrupts after registering
+ * destinations.
+ * @return Zero on success, or -1 on failure.
  */
-int esp_amp_rpmsg_main_init(esp_amp_rpmsg_dev_t* rpmsg_dev, uint16_t queue_len, uint16_t queue_item_size, bool notify, bool poll);
+int esp_amp_rpmsg_sub_init(esp_amp_rpmsg_dev_t *dev, bool notify);
 
 /**
- * Initialize the rpmsg framework on main-core
- * @param rpmsg_dev         rpmsg context, should be allocated in advance, either statically or dynamically
- * @param queue_len         the length of `Virtqueue` (number of entries, decide how many rpmsg can be sending/using simultaneously)
- * @param queue_item_size   the maximum size of each `Virtqueue` element (the maximum size of one rpmsg(including header))
- * @param notify            whether to notify the other side after sending the data (send software interrupt)
- * @param poll              whether to use the polling mechanism on this specific core, if set to false, then `esp_amp_rpmsg_intr_enable()` MUST be called later
- * @param sysinfo_id        sysinfo id of shared memory allocated for rpmsg queue buffer
- *
- * @retval 0                successfully initialize the rpmsg framework
- * @retval -1               failed to initialize
- *
- * @note this api MUST be called before any other rpmsg APIs on subcore
+ * @brief Enable interrupt-driven RX and schedule packets already queued for the device.
+ * @retval ESP_OK Enabled.
+ * @retval ESP_ERR_NOT_FINISHED Interrupt table full. Free a slot and retry.
+ * @retval ESP_ERR_INVALID_ARG NULL device.
+ * @retval ESP_ERR_INVALID_STATE Device uninitialized or RX binding unavailable in this context.
  */
-int esp_amp_rpmsg_sub_init_by_id(esp_amp_rpmsg_dev_t* rpmsg_dev, esp_amp_queue_t rpmsg_vqueue[], bool notify, bool poll, esp_amp_sys_info_id_t sysinfo_id);
-
-/**
- * Initialize the rpmsg framework on sub-core
- * @param rpmsg_dev         rpmsg context, should be allocated in advance, either statically or dynamically
- * @param notify            whether to notify the other side after sending the data (send software interrupt)
- * @param poll              whether to use the polling mechanism on this specific core, if set to false, then `esp_amp_rpmsg_intr_enable()` MUST be called later
- *
- * @retval 0                successfully initialize the rpmsg framework
- * @retval -1               failed to initialize
- *
- * @note this api MUST be called before any other rpmsg APIs on subcore
- */
-int esp_amp_rpmsg_sub_init(esp_amp_rpmsg_dev_t* rpmsg_dev, bool notify, bool poll);
-
-/**
- * Enable the rpmsg framework software interrupt handler, MUST be called when poll is set to false when initializing the rpmsg framework
- * @param rpmsg_dev         rpmsg context
- *
- * @retval 0                successfully enable the rpmsg framework software interrupt handler
- * @retval -1               failed to enable the rpmsg framework software interrupt handler
- */
-int esp_amp_rpmsg_intr_enable(esp_amp_rpmsg_dev_t* rpmsg_dev);
+esp_err_t esp_amp_rpmsg_intr_enable(esp_amp_rpmsg_dev_t* rpmsg_dev);
 
 #ifdef __cplusplus
 }
