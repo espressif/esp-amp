@@ -1,6 +1,6 @@
 idf_component_register(
-    SRCS main/app_main.c
-    INCLUDE_DIRS "../common"
+    SRCS "../../common/demo_transport.c" main/app_main.c
+    INCLUDE_DIRS "../common" "../../common"
     REQUIRES esp_amp
 )
 

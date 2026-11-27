@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: CC0-1.0
  */
@@ -46,7 +46,7 @@ static int rpc_cmd_add(esp_amp_rpc_client_t client, int a, int b, int *ret, uint
         .req_data = (uint8_t *) &in_params,
         .resp_data = (uint8_t *) &out_params,
         .cb = cmd_add_cb,
-        .cb_arg = (void *)&nack,
+        .cb_arg = (void *) &nack,
     };
 
     int err = esp_amp_rpc_client_execute_cmd(client, &cmd);
@@ -55,8 +55,8 @@ static int rpc_cmd_add(esp_amp_rpc_client_t client, int a, int b, int *ret, uint
         /* poll response */
         while (nack) {
             esp_amp_rpc_client_poll(client);
-            if (esp_amp_platform_get_time_ms() - tic > timeout_ms) { /* wait up to timeout_ms */
-                esp_amp_rpc_client_abort_cmd(client, &cmd); /* abort command if timeout */
+            if (nack && esp_amp_platform_get_time_ms() - tic > timeout_ms &&
+                    esp_amp_rpc_client_abort_cmd(client, &cmd) == ESP_AMP_RPC_OK) {
                 err = ESP_AMP_RPC_ERR_TIMEOUT;
                 break;
             }
@@ -84,9 +84,11 @@ static void rpc_cmd_printf(esp_amp_rpc_client_t client, const char *fmt, ...)
     int len = vsnprintf((char *)buf, sizeof(buf), fmt, ap);
     va_end(ap);
 
-    printf_params_in_t in_params;
-    memcpy(&in_params.len, &len, sizeof(int));
-    memcpy(&in_params.buf, buf, len);
+    if (len < 0 || (size_t)len >= sizeof(buf)) {
+        abort();
+    }
+    printf_params_in_t in_params = {.len = len};
+    memcpy(in_params.buf, buf, len);
 
     esp_amp_rpc_cmd_t cmd = {
         .cmd_id = RPC_CMD_ID_PRINTF,
@@ -98,7 +100,9 @@ static void rpc_cmd_printf(esp_amp_rpc_client_t client, const char *fmt, ...)
     };
 
     /* non-blocking, return immediately */
-    esp_amp_rpc_client_execute_cmd(client, &cmd);
+    if (esp_amp_rpc_client_execute_cmd(client, &cmd) != ESP_AMP_RPC_OK) {
+        abort();
+    }
 }
 
 /* rpc client user-defined poll function */
@@ -115,13 +119,38 @@ static void rpc_client_poll(void *args)
     esp_amp_platform_delay_ms(1);
 }
 
+static void run_batch(esp_amp_rpc_client_t client, int first)
+{
+    for (int i = first; i < first + 5; i++) {
+        int a = i;
+        int b = i + 1;
+        int ret = 0;
+        rpc_cmd_printf(client, "client print on server %d times\n", i + 1);
+        int err = rpc_cmd_add(client, a, b, &ret, 100);
+        if (err == ESP_AMP_RPC_OK) {
+            printf("SUB: client: rpc cmd add(%d, %d): expected=%d, actual=%d, %s\r\n", a, b, a + b, ret, (a + b == ret) ? "PASS" : "FAIL");
+        } else {
+            printf("SUB: client: rpc cmd add exec failed, err=%d\r\n", err);
+        }
+        if (err != ESP_AMP_RPC_OK || ret != a + b) {
+            abort();
+        }
+    }
+}
+
 int main(void)
 {
     printf("SUB: Hello!!\r\n");
 
-    assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_sub_init(&rpmsg_dev, true) == 0);
+    /* Stage 1: Initialize AMP and attach the local RPMsg device to the maincore queues. */
+    if (esp_amp_init() != 0) {
+        abort();
+    }
+    if (esp_amp_rpmsg_sub_init(&rpmsg_dev, true) != 0) {
+        abort();
+    }
 
+    /* Stage 2: Create the RPC client on RPMsg before reporting that it can accept a batch. */
     esp_amp_rpc_client_cfg_t cfg = {
         .client_id = RPC_DEMO_CLIENT,
         .server_id = RPC_DEMO_SERVER,
@@ -132,32 +161,19 @@ int main(void)
     };
 
     esp_amp_rpc_client_t client = esp_amp_rpc_client_init(&cfg);
-    assert(client != NULL);
+    if (!client) {
+        abort();
+    }
 
-    /* notify link up with main core */
     esp_amp_event_notify(EVENT_SUBCORE_READY);
 
-    for (int i = 0; i < 10; i++) {
-        int a = i;
-        int b = i + 1;
-        int ret = 0;
-        int err = rpc_cmd_add(client, a, b, &ret, 100);
-        if (err == ESP_AMP_RPC_OK) {
-            printf("SUB: client: rpc cmd add(%d, %d): expected=%d, actual=%d, %s\r\n", a, b, a + b, ret, (a + b == ret) ? "PASS" : "FAIL");
-        } else {
-            printf("SUB: client: rpc cmd add exec failed, err=%d\r\n", err);
+    /* Stage 3: Wait for a batch and acknowledge completion after checking its replies. */
+    for (;;) {
+        uint32_t jobs = EVENT_FIRST_BATCH | EVENT_SECOND_BATCH;
+        uint32_t job = esp_amp_event_wait(jobs, true, false, 1000) & jobs;
+        if (job) {
+            run_batch(client, job == EVENT_FIRST_BATCH ? 0 : 5);
+            esp_amp_event_notify(EVENT_BATCH_DONE);
         }
-        rpc_cmd_printf(client, "client print on server %d times\n", i + 1);
-        while (esp_amp_rpmsg_poll(&rpmsg_dev) == 0);
-        esp_amp_platform_delay_us(100000);
     }
-
-    /* wait for more response */
-    while (true) {
-        while (esp_amp_rpmsg_poll(&rpmsg_dev) == 0);
-        esp_amp_platform_delay_us(100000);
-    }
-
-    printf("SUB: Bye!!\r\n");
-    abort();
 }

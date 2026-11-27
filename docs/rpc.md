@@ -8,14 +8,14 @@ RPC stands for Remote Procedure Call. It is a communication protocol that allows
 
 ESP-AMP RPC is technically a wrapper of RPMsg. It provides a simple set of APIs to define RPC services on one core and call RPC commands on another. It is designed to be flexible and extensible, easily portable to different environments. 
 
-RPC commands can be blocking or non-blocking, with or without response.  Only one pending request is allowed at a time. ESP-AMP RPC client API returns immediately after the command is sent. You can send one command immediately after another, if the previous command does not require response. If you need to wait for the response, you can use the blocking APIs provided by the environment where you implement your RPC client.
+RPC commands can be blocking or non-blocking, with or without response.  Each client tracks at most one pending request. ESP-AMP RPC client API returns immediately after the command is sent. You can send one command immediately after another, if the previous command does not require response. If you need to wait for the response, you can use the blocking APIs provided by the environment where you implement your RPC client.
 
 ESP RPC does not implement or integrate serialization library. You are free to choose your favorite serialization library to construct RPC commands. RPC commands are sent over RPMsg in format of `esp_amp_rpc_pkt_t`. The following table lists the fields of `esp_amp_rpc_pkt_t`.
 
 | Field | Size | Description |
 |-------|------|-------------|
 | cmd_id | 2 bytes | Command ID |
-| msg_id | 2 bytes | Unique ID of the message, used to match request and response |
+| msg_id | 2 bytes | 16-bit sequence number for this client instance. Wraps and restarts on client init. |
 | status | 2 bytes | Status of the command |
 | msg_len | 2 bytes | Length of the message |
 | msg_data | variable | Message data |
@@ -106,13 +106,8 @@ int esp_amp_rpc_client_execute_cmd(esp_amp_rpc_client_t client, esp_amp_rpc_cmd_
 ```
 * `client`: the RPC client.
 * `cmd`: the RPC command to be executed.
-* Return values:
-  * ESP_AMP_RPC_OK on success
-  * ESP_AMP_RPC_ERR_INVALID_ARG if invalid argument
-  * ESP_AMP_RPC_ERR_INVALID_SIZE if invalid size
-  * ESP_AMP_RPC_ERR_NO_MEM if out of memory.
 
-This function is non-blocking. It returns immediately after the command is sent. Return value reflects any error before the command is sent. Error related to transport or server execution will be indicated by `cmd.status`. The command result can be obtained from `cmd.resp_data` after the command is executed, if any.
+A successful submission returns `ESP_AMP_RPC_OK`. A callback or response buffer requests a reply. With both NULL the client retains no command pointer. While a reply is pending a second submission returns `ESP_AMP_RPC_ERR_BUSY`. A closed managed queue returns `ESP_AMP_RPC_ERR_LINK_DOWN`. An exhausted TX pool returns `ESP_AMP_RPC_ERR_NO_MEM`. Use the return value to check submission and the reply status to check remote execution.
 
 **NOTE**: The RPC client instance is not thread-safe. It is designed to be used by a single task/context. If you need to use the same client instance from multiple tasks, you must protect it with external synchronization mechanisms (e.g., mutex).
 
@@ -137,23 +132,22 @@ To make the command blocking, you can rely on any blocking APIs provided by the 
 
 ``` c
 int err = esp_amp_rpc_client_execute_cmd(client, &cmd);
-if (err == ESP_AMP_RPC_OK) {
-    if (ulTaskNotifyTake(true, pdMS_TO_TICKS(1000)) == 0) { /* wait up to 1000 ms */
-        /* IMPORTANT: abort the command if timeout occurs to prevent stack corruption from late response */
-        esp_amp_rpc_client_abort_cmd(client, &cmd);
-        printf("client: rpc cmd timeout\n");
-    } else {
-        if (cmd.status == ESP_AMP_RPC_STATUS_OK) {
-            *ret = out_params.ret;
-        } else {
-            printf("client: rpc cmd failed, status: %x\n", cmd.status);
-            err = ESP_AMP_RPC_FAIL;
-        }
-    }
+if (err != ESP_AMP_RPC_OK) {
+    return err;
 }
+if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000))) {
+    if (esp_amp_rpc_client_abort_cmd(client, &cmd) == ESP_AMP_RPC_OK) {
+        return ESP_AMP_RPC_ERR_TIMEOUT;
+    }
+    /* This task owns the call. The reply claimed it and will notify this task. */
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
+return cmd.status == ESP_AMP_RPC_STATUS_OK ? ESP_AMP_RPC_OK : ESP_AMP_RPC_FAIL;
 ```
 
-**CRITICAL**: When implementing a timeout, you **must** call `esp_amp_rpc_client_abort_cmd()` if the timeout expires. The RPC command structure (often allocated on the stack) must not be modified by the RPC client callback after the function returns. `abort_cmd` ensures that any late response arriving after the timeout is safely ignored.
+The caller chooses the deadline. A successful abort ends the local wait without calling the completion callback. If abort returns `ESP_AMP_RPC_ERR_NOT_FOUND`, the command is no longer pending. Synchronize with any callback before releasing its storage. RPC sends each command once. After a timeout the remote outcome is unknown.
+
+After a confirmed subcore stop and queue rebuild, the application can reopen the same RPC endpoint. Rebuilding only local RPMsg preserves queued replies, and the peer may still be working. Before reusing the same endpoint and request IDs, finish the old exchange or establish that the old peer can no longer reply and discard any old queued replies.
 
 To wake up the blocked task once the result is ready, simply notify it from the callback:
 
@@ -177,12 +171,12 @@ Once the command is executed and sent back by the server, the result can be obta
 | Value | Hex | Description |
 |-------|-----|-------------|
 | ESP_AMP_RPC_STATUS_OK | 0x0000 | Command executed successfully. |
-| ESP_AMP_RPC_STATUS_SERVER_BUSY | 0xffff | Server is busy. Command is dropped. |
-| ESP_AMP_RPC_STATUS_INVALID_CMD | 0xfffe | Command ID cannot be found. |
-| ESP_AMP_RPC_STATUS_EXEC_FAILED | 0xfffd | Error happened when executing command. |
-| ESP_AMP_RPC_STATUS_PENDING | 0xfffc | Command is still pending. Interpreted as timeout if the command is blocking. |
+| ESP_AMP_RPC_STATUS_SERVER_BUSY | 0x0001 | Server reports busy. |
+| ESP_AMP_RPC_STATUS_INVALID_CMD | 0x0002 | Command ID cannot be found. |
+| ESP_AMP_RPC_STATUS_EXEC_FAILED | 0x0003 | Error happened when executing command. |
+| ESP_AMP_RPC_STATUS_PENDING | 0x0004 | Waiting for a reply. The caller owns the deadline. |
 
-You can define more status code to indicate the command execution status on server side. It is recommended to use **positive integers** for status codes to avoid collision with negative system error codes.
+Application services can return their own 16-bit command status. Choose values outside the framework’s reserved range of 0 through 4.
 
 ### Server APIs
 
@@ -266,7 +260,7 @@ RPC server is similar to any RPMsg endpoint. It relies on RPMsg's polling or not
 
 In baremetal environment, we recommend polling mechanism. Server will poll commands from clients in non-isr context and call the corresponding command handler immediately without context switch.
 
-In FreeRTOS environment, we recommend notification mechanism. Server will poll commands from clients in isr context and call the corresponding command handler in non-isr context. Incoming commands will be queued. If the queue is full, the command will be dropped and the server will return `ESP_AMP_RPC_STATUS_SERVER_BUSY` to the client. Call the following API in non-isr context to handle commands from clients.
+In FreeRTOS environment, we recommend notification mechanism. Server will poll commands from clients in isr context and call the corresponding command handler in non-isr context. Incoming commands will be queued. If the queue is full, the server drops the command and the client must use its own timeout. Call the following API in non-isr context to handle commands from clients.
 
 ``` c
 void esp_amp_rpc_server_run(esp_amp_rpc_server_t server, uint32_t timeout_ms);

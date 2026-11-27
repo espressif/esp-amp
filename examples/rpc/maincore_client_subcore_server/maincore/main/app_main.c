@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: CC0-1.0
  */
@@ -15,11 +15,13 @@
 #include "esp_err.h"
 #include "esp_amp.h"
 
-#include "event.h"
+#include "demo_transport.h"
 #include "rpc_service.h"
 
 static esp_amp_rpmsg_dev_t rpmsg_dev;
 static esp_amp_rpc_client_stg_t rpc_client_stg[3];
+static TaskHandle_t supervisor;
+static int batch_start;
 
 static void cmd_add_cb(esp_amp_rpc_client_t client, esp_amp_rpc_cmd_t *cmd, void *arg)
 {
@@ -53,17 +55,18 @@ static int rpc_cmd_add(esp_amp_rpc_client_t client, int a, int b, int *ret, uint
 
     int err = esp_amp_rpc_client_execute_cmd(client, &cmd);
     if (err == ESP_AMP_RPC_OK) {
-        if (ulTaskNotifyTake(true, pdMS_TO_TICKS(timeout_ms)) == 0) { /* wait up to timeout_ms */
-             esp_amp_rpc_client_abort_cmd(client, &cmd); /* abort command if timeout */
-             printf("client: rpc cmd add timeout\n");
-             err = ESP_AMP_RPC_ERR_TIMEOUT;
-        } else {
-            if (cmd.status == ESP_AMP_RPC_STATUS_OK) {
-                *ret = out_params.ret;
-            } else {
-                printf("client: rpc cmd add failed, status: %x\n", cmd.status);
-                err = ESP_AMP_RPC_FAIL;
+        if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms))) {
+            if (esp_amp_rpc_client_abort_cmd(client, &cmd) == ESP_AMP_RPC_OK) {
+                return ESP_AMP_RPC_ERR_TIMEOUT;
             }
+            /* The reply won the race. Consume its notification before reusing the task inbox. */
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        }
+        if (cmd.status == ESP_AMP_RPC_STATUS_OK) {
+            *ret = out_params.ret;
+        } else {
+            printf("client: rpc cmd add failed, status: %x\n", cmd.status);
+            err = ESP_AMP_RPC_FAIL;
         }
     }
     return err;
@@ -79,9 +82,11 @@ static void rpc_cmd_printf(esp_amp_rpc_client_t client, const char *fmt, ...)
     int len = vsnprintf((char *)buf, sizeof(buf), fmt, ap);
     va_end(ap);
 
-    printf_params_in_t in_params;
-    memcpy(&in_params.len, &len, sizeof(int));
-    memcpy(&in_params.buf, buf, len);
+    if (len < 0 || (size_t)len >= sizeof(buf)) {
+        abort();
+    }
+    printf_params_in_t in_params = {.len = len};
+    memcpy(in_params.buf, buf, len);
 
     esp_amp_rpc_cmd_t cmd = {
         .cmd_id = RPC_CMD_ID_PRINTF,
@@ -93,7 +98,9 @@ static void rpc_cmd_printf(esp_amp_rpc_client_t client, const char *fmt, ...)
     };
 
     /* non-blocking, return immediately */
-    esp_amp_rpc_client_execute_cmd(client, &cmd);
+    if (esp_amp_rpc_client_execute_cmd(client, &cmd) != ESP_AMP_RPC_OK) {
+        abort();
+    }
 }
 
 static void client(void *args)
@@ -110,51 +117,58 @@ static void client(void *args)
     esp_amp_rpc_client_t client = esp_amp_rpc_client_init(&cfg);
     if (client == NULL) {
         printf("init rpc client failed\n");
-        return;
+        abort();
     }
 
-    for (int i = 0; i < 10; i++) {
+    for (int i = batch_start; i < batch_start + 5; i++) {
         int a = i + client_id * 10000;
         int b = client_id * 10000 + i + 1;
         int ret = 0;
+        rpc_cmd_printf(client, "client(%d) print on server side %d times\n", client_id, (i + 1));
         int err = rpc_cmd_add(client, a, b, &ret, 1000);
         if (err != ESP_AMP_RPC_OK) {
             printf("client(%d): rpc cmd add exec failed\n", client_id);
         } else {
             printf("client(%d): rpc cmd add(%d, %d): expected=%d, actual=%d, %s\n", client_id, a, b, a + b, ret, (a + b == ret) ? "PASS" : "FAIL");
         }
-        rpc_cmd_printf(client, "client(%d) print on server side %d times\n", client_id, (i + 1));
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        vTaskDelay(pdMS_TO_TICKS(100));
     }
 
+    esp_amp_rpc_client_deinit(client);
+    xTaskNotifyGive(supervisor);
     vTaskDelete(NULL);
+}
+
+static void run_batch(int first)
+{
+    batch_start = first;
+    for (uintptr_t id = 1; id <= 3; id++) {
+        if (xTaskCreate(client, "rpc_client", 3072, (void *)id, tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
+            abort();
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        if (!ulTaskNotifyTake(pdFALSE, pdMS_TO_TICKS(10000))) {
+            ESP_ERROR_CHECK(ESP_ERR_TIMEOUT);
+        }
+    }
 }
 
 void app_main(void)
 {
-    /* init esp amp */
-    assert(esp_amp_init() == 0);
-    assert(esp_amp_rpmsg_main_init(&rpmsg_dev, 8, 128, false) == 0);
+    /* Stage 1: Start AMP and the subcore transport before any client creates its endpoint. */
+    supervisor = xTaskGetCurrentTaskHandle();
+    ESP_ERROR_CHECK(esp_amp_init());
+    demo_start_subcore(&rpmsg_dev);
 
-    esp_amp_rpmsg_intr_enable(&rpmsg_dev);
+    /* Stage 2: Run the first batch and wait for all clients to release their endpoints. */
+    run_batch(0);
 
-    /* Load firmware & start subcore */
-    const esp_partition_t *sub_partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, NULL);
-    ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_partition(sub_partition));
-    ESP_ERROR_CHECK(esp_amp_start_subcore());
-
-    /* wait for link up */
-    assert((esp_amp_event_wait(EVENT_SUBCORE_READY, true, true, 10000) & EVENT_SUBCORE_READY) == EVENT_SUBCORE_READY);
-
-    if (xTaskCreate(client, "c1", 2048, (void *)1, tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
-        printf("Failed to create task c1\n");
-    }
-
-    if (xTaskCreate(client, "c2", 2048, (void *)2, tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
-        printf("Failed to create task c2");
-    }
-
-    if (xTaskCreate(client, "c3", 2048, (void *)3, tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
-        printf("Failed to create task c3");
-    }
+    /* Stage 3: Run the next batch. With reload, replace the transport between batches. */
+#if CONFIG_ESP_AMP_SUBCORE_RELOAD
+    demo_stop_subcore(&rpmsg_dev);
+    demo_start_subcore(&rpmsg_dev);
+#endif
+    run_batch(5);
+    puts("Both RPC batches complete");
 }
