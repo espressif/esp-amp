@@ -9,6 +9,7 @@ set(srcs_common
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_sys_info.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_sw_intr.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_queue.c"
+    "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_queue_pair.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_rpmsg.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/esp_amp_utils.c"
     "${CMAKE_CURRENT_LIST_DIR}/src/rpc/esp_amp_rpc_client.c"

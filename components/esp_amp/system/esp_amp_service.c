@@ -211,8 +211,10 @@ esp_err_t esp_amp_system_service_reset_queue(void)
             conf->max_queue_item_size != SERVICE_QUEUE_ITEM_SIZE) {
         return ESP_ERR_INVALID_STATE;
     }
-    esp_amp_queue_reset_buffer(conf);
-    esp_amp_queue_create(&service_queue, conf, recv_cb, NULL, false);
+    esp_err_t ret = esp_amp_queue_reset(&service_queue, conf);
+    if (ret != ESP_OK) {
+        return ret;
+    }
     xTaskNotifyStateClear(supplicant_daemon);
     return ESP_OK;
 }

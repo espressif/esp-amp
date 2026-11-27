@@ -25,18 +25,7 @@ There is no API to free SysInfo in ESP-AMP. Once an entry of SysInfo is allocate
 
 ## Usage
 
-SysInfo IDs are unsigned short integers range from `0x0000` to `0xffff`. The upper half (`0xff00` ~ `0xffff`) is reserved for ESP-AMP internal use. Lower half is free to use in user application.
-
-By default, SysInfo supports up to 16 entries. At present, ESP-AMP internally takes 6 entries which are:
-
-```
-SYS_INFO_RESERVED_ID_SW_INTR,      /* reserved for software interrupt (HP) */
-SYS_INFO_RESERVED_ID_EVENT_MAIN,   /* reserved for main core event (HP) */
-SYS_INFO_RESERVED_ID_EVENT_SUB,    /* reserved for sub core event (HP) */
-SYS_INFO_RESERVED_ID_VQUEUE,       /* store shared queue (packed virtqueue) data structure and buffer (HP) */
-SYS_INFO_RESERVED_ID_SYSTEM,       /* reserved for system service (HP) */
-SYS_INFO_RESERVED_ID_PM,           /* reserved for power management (RTC) */
-```
+SysInfo uses 16-bit IDs. Applications can use `0x0000` through `0xfeff`. ESP-AMP reserves `0xff00` through `0xffff` for internal use. Default RPMsg devices use `SYS_INFO_RESERVED_ID_RPMSG_MAIN_TO_SUB` and `SYS_INFO_RESERVED_ID_RPMSG_SUB_TO_MAIN`, one ID per direction. Other reserved IDs are listed in `esp_amp_sys_info.h`.
 
 When allocating or getting a SysInfo entry, specify which pool to use:
 
