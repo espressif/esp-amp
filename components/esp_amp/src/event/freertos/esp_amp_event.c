@@ -96,7 +96,7 @@ uint32_t esp_amp_event_wait_by_id(uint16_t sysinfo_id, uint32_t bit_mask, bool c
     EventGroupHandle_t event_handle = NULL;
     portENTER_CRITICAL(&event_lock);
     for (int i = 0; i < ESP_AMP_EVENT_TABLE_LEN; i++) {
-        if (event_table[i].sysinfo_id == sysinfo_id) {
+        if (event_table[i].event_handle && event_table[i].sysinfo_id == sysinfo_id) {
             event_handle = event_table[i].event_handle;
             break;
         }
@@ -118,7 +118,7 @@ uint32_t esp_amp_event_clear_by_id(uint16_t sysinfo_id, uint32_t bit_mask)
     EventGroupHandle_t event_handle = NULL;
     portENTER_CRITICAL(&event_lock);
     for (int i = 0; i < ESP_AMP_EVENT_TABLE_LEN; i++) {
-        if (event_table[i].sysinfo_id == sysinfo_id) {
+        if (event_table[i].event_handle && event_table[i].sysinfo_id == sysinfo_id) {
             event_handle = event_table[i].event_handle;
             break;
         }
@@ -148,7 +148,7 @@ int esp_amp_event_bind_handle(uint16_t sysinfo_id, void *event_handle)
         if (event_table[i].event_handle == NULL && idx_free == ESP_AMP_EVENT_TABLE_LEN) {
             idx_free = i;
         }
-        if (event_table[i].sysinfo_id == sysinfo_id && idx_dup == ESP_AMP_EVENT_TABLE_LEN) {
+        if (event_table[i].event_handle && event_table[i].sysinfo_id == sysinfo_id && idx_dup == ESP_AMP_EVENT_TABLE_LEN) {
             idx_dup = i;
         }
     }
@@ -179,7 +179,7 @@ void esp_amp_event_unbind_handle(uint16_t sysinfo_id)
 {
     portENTER_CRITICAL(&event_lock);
     for (int i = 0; i < ESP_AMP_EVENT_TABLE_LEN; i++) {
-        if (event_table[i].sysinfo_id == sysinfo_id) {
+        if (event_table[i].event_handle && event_table[i].sysinfo_id == sysinfo_id) {
             event_table[i].sysinfo_id = 0;
             event_table[i].event_handle = NULL;
             event_table[i].event_bits = NULL;
