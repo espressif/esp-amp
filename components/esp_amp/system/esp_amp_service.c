@@ -175,7 +175,7 @@ int esp_amp_system_service_init(void)
 #if IS_MAIN_CORE
     if (esp_amp_queue_main_init(&service_queue, SERVICE_QUEUE_LEN, SERVICE_QUEUE_ITEM_SIZE,
                                 recv_cb, NULL, false, SYS_INFO_RESERVED_ID_SYSTEM) != 0 ||
-            esp_amp_queue_intr_enable(&service_queue, SW_INTR_RESERVED_ID_SYS_SVC) != 0) {
+            esp_amp_queue_intr_enable(&service_queue, SW_INTR_RESERVED_ID_SYS_SVC, NULL) != 0) {
         return -1;
     }
 

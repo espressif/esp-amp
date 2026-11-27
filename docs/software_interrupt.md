@@ -26,7 +26,7 @@ ESP-AMP allows up to 32 software interrupt sources. Pending interrupt sources ar
 
 Users can register multiple software interrupt handlers to a single common interrupt, or register a single common software interrupt handler to handle multiple interrupts.
 
-Software interrupt APIs are common across maincore and subcore. To register a software interrupt handler, call `esp_amp_sw_intr_add_handler()` with the interrupt source ID and the interrupt handler. To unregister a software interrupt handler, call `esp_amp_sw_intr_delete_handler()` with the interrupt source ID and the interrupt handler. To trigger a software interrupt, call `esp_amp_sw_intr_trigger()` with the interrupt source ID. To dump the software interrupt handler table, call `esp_amp_sw_intr_handler_dump()`.
+Each successful call to `esp_amp_sw_intr_add_handler(id, handler, arg, &handle)` returns a handle for that local registration. Two registrations with identical arguments receive separate handles. The caller keeps the handle or passes it to the task responsible for removal. Call `esp_amp_sw_intr_delete_handler(handle)` once, outside interrupt context on the same core; passing NULL is a no-op. Pass NULL for the output when the listener should stay registered for the lifetime of the firmware. Use `esp_amp_sw_intr_trigger(id)` to notify the peer and `esp_amp_sw_intr_handler_dump()` to inspect local registrations.
 
 
 ### Maincore
@@ -45,10 +45,11 @@ static IRAM_ATTR int sw_intr_id0_handler_1(void *arg)
 }
 
 // register sw_intr_id0_handler_1 to interrupt source 0
-esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_1, NULL);
+esp_amp_sw_intr_handle_t handle;
+ESP_ERROR_CHECK(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_1, NULL, &handle));
 
 // unregister sw_intr_id0_handler_1 from interrupt source 0
-esp_amp_sw_intr_delete_handler(SW_INTR_ID_0, sw_intr_id0_handler_1, NULL);
+esp_amp_sw_intr_delete_handler(handle);
 ```
 
 In maincore applications, as normal IDF interrupt handlers, [`IRAM_ATTR`](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/memory-types.html#how-to-place-code-in-iram) is needed to enforce the interrupt handler loaded into internal RAM. [`ESP_DRAM_LOGx`](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/log.html) is recommended for logging in the interrupt handler.

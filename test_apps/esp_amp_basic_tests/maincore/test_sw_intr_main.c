@@ -55,10 +55,10 @@ TEST_CASE("maincore & subcore can trigger software interrupt to each other", "[e
 {
     TEST_ASSERT(esp_amp_init() == 0);
 
-    TEST_ASSERT(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler, NULL) == 0);
-    TEST_ASSERT(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler, NULL) == 0);
-    TEST_ASSERT(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler, NULL) == 0);
-    TEST_ASSERT(esp_amp_sw_intr_add_handler(SW_INTR_ID_3, sw_intr_id3_handler, NULL) == 0);
+    TEST_ASSERT(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler, NULL, NULL) == 0);
+    TEST_ASSERT(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler, NULL, NULL) == 0);
+    TEST_ASSERT(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler, NULL, NULL) == 0);
+    TEST_ASSERT(esp_amp_sw_intr_add_handler(SW_INTR_ID_3, sw_intr_id3_handler, NULL, NULL) == 0);
 
     esp_amp_sw_intr_handler_dump();
 

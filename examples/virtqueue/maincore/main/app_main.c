@@ -61,7 +61,7 @@ void app_main(void)
     /* Initialize virtqueue data structure and shared memory */
     assert(esp_amp_queue_main_init(vq, queue_len, queue_item_size, vq_recv_isr, (void*)(semaphore), false, SYS_INFO_ID_VQUEUE_EXAMPLE) == 0);
     /* Bind and enable software interrupt for virtqueue */
-    esp_amp_queue_intr_enable(vq, SW_INTR_ID_VQUEUE_EXAMPLE);
+    esp_amp_queue_intr_enable(vq, SW_INTR_ID_VQUEUE_EXAMPLE, NULL);
 
     esp_amp_sys_info_dump();
     esp_amp_sw_intr_handler_dump();

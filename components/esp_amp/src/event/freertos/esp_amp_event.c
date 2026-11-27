@@ -249,5 +249,5 @@ int esp_amp_event_init(void)
     if (esp_amp_event_bind_handle(id, default_event_handle) != 0) {
         return -1;
     }
-    return esp_amp_sw_intr_add_handler(SW_INTR_RESERVED_ID_EVENT, os_env_event_isr, NULL);
+    return esp_amp_sw_intr_add_handler(SW_INTR_RESERVED_ID_EVENT, os_env_event_isr, NULL, NULL) == ESP_OK ? 0 : -1;
 }

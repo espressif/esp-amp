@@ -88,5 +88,5 @@ bool esp_amp_subcore_panic(void)
 
 int esp_amp_system_panic_init(void)
 {
-    return esp_amp_sw_intr_add_handler(SW_INTR_RESERVED_ID_PANIC, subcore_panic_handler, NULL);
+    return esp_amp_sw_intr_add_handler(SW_INTR_RESERVED_ID_PANIC, subcore_panic_handler, NULL, NULL) == ESP_OK ? 0 : -1;
 }

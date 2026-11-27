@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -7,7 +7,6 @@
 #include "esp_amp_log.h"
 #include "esp_amp_platform.h"
 #include "esp_amp_mem_priv.h"
-#include "esp_amp_sw_intr.h"
 #include "esp_amp_sw_intr_priv.h"
 #include "esp_amp_env.h"
 #include "esp_amp_pm.h"
@@ -19,47 +18,51 @@
 
 static const DRAM_ATTR char TAG[] = "sw_intr";
 
-static sw_intr_handler_tbl_t sw_intr_handlers[ESP_AMP_SW_INTR_HANDLER_TABLE_LEN];
+static struct esp_amp_sw_intr_registration {
+    esp_amp_sw_intr_id_t intr_id;
+    esp_amp_sw_intr_handler_t handler;
+    void *arg;
+} sw_intr_handlers[ESP_AMP_SW_INTR_HANDLER_TABLE_LEN];
 static esp_amp_sw_intr_st_t *s_sw_intr_st = (esp_amp_sw_intr_st_t *)ESP_AMP_SW_INTR_BIT_ADDR;
 
-int esp_amp_sw_intr_add_handler(esp_amp_sw_intr_id_t intr_id, esp_amp_sw_intr_handler_t handler, void *arg)
+esp_err_t esp_amp_sw_intr_add_handler(esp_amp_sw_intr_id_t intr_id, esp_amp_sw_intr_handler_t handler, void *arg,
+                                      esp_amp_sw_intr_handle_t *out_handle)
 {
-    assert(intr_id <= SW_INTR_ID_MAX);
-
-    int ret = 0;
-    /* find an available slot */
-    int avail_slot = ESP_AMP_SW_INTR_HANDLER_TABLE_LEN;
-
-    esp_amp_env_enter_critical();
-    for (int i = 0; i < ESP_AMP_SW_INTR_HANDLER_TABLE_LEN; i++) {
-        if (sw_intr_handlers[i].handler == NULL) {
-            avail_slot = i;
-            break;
-        }
+    if (out_handle) {
+        *out_handle = NULL;
+    }
+    if ((unsigned)intr_id > SW_INTR_ID_MAX || !handler) {
+        return ESP_ERR_INVALID_ARG;
     }
 
-    /* add handler to this slot */
-    if (avail_slot != ESP_AMP_SW_INTR_HANDLER_TABLE_LEN) {
-        sw_intr_handlers[avail_slot].intr_id = intr_id;
-        sw_intr_handlers[avail_slot].handler = handler;
-        sw_intr_handlers[avail_slot].arg = arg;
-    } else {
-        ret = -1;
+    esp_amp_env_enter_critical();
+    for (size_t i = 0; i < ESP_AMP_SW_INTR_HANDLER_TABLE_LEN; i++) {
+        struct esp_amp_sw_intr_registration *slot = &sw_intr_handlers[i];
+        if (!slot->handler) {
+            slot->intr_id = intr_id;
+            slot->arg = arg;
+            slot->handler = handler;
+            if (out_handle) {
+                *out_handle = slot;
+            }
+            esp_amp_env_exit_critical();
+            return ESP_OK;
+        }
     }
     esp_amp_env_exit_critical();
-    return ret;
+    return ESP_ERR_NO_MEM;
 }
 
-void esp_amp_sw_intr_delete_handler(esp_amp_sw_intr_id_t intr_id, esp_amp_sw_intr_handler_t handler)
+void esp_amp_sw_intr_delete_handler(esp_amp_sw_intr_handle_t handle)
 {
-    assert(intr_id <= SW_INTR_ID_MAX);
-
-    esp_amp_env_enter_critical();
-    for (int i = 0; i < ESP_AMP_SW_INTR_HANDLER_TABLE_LEN; i++) {
-        if (sw_intr_handlers[i].intr_id == intr_id && sw_intr_handlers[i].handler == handler) {
-            sw_intr_handlers[i].handler = NULL;
-        }
+    uintptr_t addr = (uintptr_t)handle;
+    uintptr_t base = (uintptr_t)sw_intr_handlers;
+    uintptr_t end = (uintptr_t)(sw_intr_handlers + ESP_AMP_SW_INTR_HANDLER_TABLE_LEN);
+    if (!handle || addr < base || addr >= end || (addr - base) % sizeof(*sw_intr_handlers) != 0) {
+        return;
     }
+    esp_amp_env_enter_critical();
+    handle->handler = NULL;
     esp_amp_env_exit_critical();
 }
 

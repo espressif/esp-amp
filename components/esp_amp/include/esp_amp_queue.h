@@ -164,12 +164,14 @@ int esp_amp_queue_sub_init(esp_amp_queue_t* queue, esp_amp_queue_cb_t cb_func, v
  *
  * @param queue                     virtqueue handler
  * @param sw_intr_id                software interrupt id to be triggered when virtqueue is available
+ * @param out_handle                local registration for later removal, or NULL for a permanent listener
  *
+ * @retval ESP_ERR_INVALID_ARG      invalid queue, callback, or interrupt ID
  * @retval ESP_OK                   successfully enable the virtqueue software interrupt handler
  * @retval ESP_ERR_NOT_SUPPORTED    failed to enable, expected to be called only on `remote-core`
- * @retval ESP_ERR_NOT_FINISHED     failed to invoke `esp_amp_sw_intr_add_handler` internally
+ * @retval ESP_ERR_NOT_FINISHED     the interrupt handler table is full
  */
-int esp_amp_queue_intr_enable(esp_amp_queue_t* queue, esp_amp_sw_intr_id_t sw_intr_id);
+esp_err_t esp_amp_queue_intr_enable(esp_amp_queue_t *queue, esp_amp_sw_intr_id_t sw_intr_id, esp_amp_sw_intr_handle_t *out_handle);
 
 #define ESP_AMP_QUEUE_AVAILABLE_MASK(bit)                       (uint16_t)((uint16_t)(bit) << 7)
 #define ESP_AMP_QUEUE_USED_MASK(bit)                            (uint16_t)((uint16_t)(bit) << 15)

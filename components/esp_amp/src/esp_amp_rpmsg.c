@@ -186,7 +186,7 @@ static int IRAM_ATTR __esp_amp_rpmsg_tx_notify(void *data)
 
 int esp_amp_rpmsg_intr_enable(esp_amp_rpmsg_dev_t *rpmsg_dev)
 {
-    return esp_amp_queue_intr_enable(rpmsg_dev->rx_queue, SW_INTR_RESERVED_ID_RPMSG);
+    return esp_amp_queue_intr_enable(rpmsg_dev->rx_queue, SW_INTR_RESERVED_ID_RPMSG, NULL);
 }
 
 static void __esp_amp_rpmsg_dev_init(esp_amp_rpmsg_dev_t *rpmsg_dev, esp_amp_queue_t vqueue[])

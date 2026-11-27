@@ -1,11 +1,12 @@
 /*
- * SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: CC0-1.0
  */
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "esp_amp.h"
 #include "esp_attr.h"
@@ -48,18 +49,19 @@ static int sw_intr_id2_handler_2(void *arg)
     return 0;
 }
 
-
 int main(void)
 {
     printf("SUB: Hello!!\r\n");
 
-    assert(esp_amp_init() == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_1, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_2, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler_1, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler_2, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler_1, NULL) == 0);
-    assert(esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler_2, NULL) == 0);
+    if (esp_amp_init() != ESP_OK ||
+            esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_1, NULL, NULL) != ESP_OK ||
+            esp_amp_sw_intr_add_handler(SW_INTR_ID_0, sw_intr_id0_handler_2, NULL, NULL) != ESP_OK ||
+            esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler_1, NULL, NULL) != ESP_OK ||
+            esp_amp_sw_intr_add_handler(SW_INTR_ID_1, sw_intr_id1_handler_2, NULL, NULL) != ESP_OK ||
+            esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler_1, NULL, NULL) != ESP_OK ||
+            esp_amp_sw_intr_add_handler(SW_INTR_ID_2, sw_intr_id2_handler_2, NULL, NULL) != ESP_OK) {
+        abort();
+    }
 
     esp_amp_event_notify(EVENT_SUBCORE_READY);
 

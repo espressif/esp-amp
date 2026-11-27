@@ -23,12 +23,6 @@ extern "C" {
 #define ESP_AMP_SW_INTR_HANDLER_TABLE_LEN CONFIG_ESP_AMP_SW_INTR_HANDLER_TABLE_LEN
 
 typedef struct {
-    esp_amp_sw_intr_id_t intr_id;
-    esp_amp_sw_intr_handler_t handler;
-    void *arg;
-} sw_intr_handler_tbl_t;
-
-typedef struct {
     atomic_int main_core_sw_intr_st;
     atomic_int sub_core_sw_intr_st;
 } esp_amp_sw_intr_st_t;

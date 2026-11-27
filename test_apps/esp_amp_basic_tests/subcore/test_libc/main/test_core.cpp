@@ -141,7 +141,7 @@ extern "C" void test_core(libc_test_state_t *state)
 {
     test_bits = &state->core_bits;
 
-    esp_amp_sw_intr_add_handler(SW_INTR_ID_ISR_FLOAT, test_float_in_isr, NULL);
+    esp_amp_sw_intr_add_handler(SW_INTR_ID_ISR_FLOAT, test_float_in_isr, NULL, NULL);
 
     esp_amp_event_notify(LIBC_READY);
 

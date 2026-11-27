@@ -1,15 +1,23 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
 
+/**
+ * @file esp_amp_sw_intr.h
+ * @brief Local interrupt listeners and peer notification.
+ */
+
 #pragma once
+
+#include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/** @brief Software interrupt IDs. IDs 0 through 15 are available to applications. */
 typedef enum {
     SW_INTR_ID_0 = 0,
     SW_INTR_ID_1,
@@ -46,50 +54,45 @@ typedef enum {
 } esp_amp_sw_intr_id_t;
 
 /**
- * Software Interrupt Handler
- *
- * @param[in] arg argument registered with handler when calling esp_amp_sw_intr_add_handler()
- *
- * @retval 1 high priority tasks woken. Software interrupt calls portYield_from_ISR() if at least one handler's retval is 1.
- * @retval 0 no high priority tasks woken.
+ * @brief Interrupt callback receiving the registered argument. Return nonzero to request a FreeRTOS task
+ *     switch.
  */
 typedef int (* esp_amp_sw_intr_handler_t)(void *arg);
 
-/**
- * Register a software interrupt handler for a certain interrupt
- *
- * @param[in] intr_id identifier of the software interrupt
- * @param[in] handler interrupt handler for the software interrupt
- * @param[in] arg arg to be passed to handler. Users must ensure the validity of arg when it is used by handler
- */
-int esp_amp_sw_intr_add_handler(esp_amp_sw_intr_id_t intr_id, esp_amp_sw_intr_handler_t handler, void *arg);
+/** @brief Handle for one local interrupt registration, valid until removal. */
+typedef struct esp_amp_sw_intr_registration *esp_amp_sw_intr_handle_t;
 
 /**
- * Delete the software interrupt handler for a certain interrupt
- *
- * @param[in] intr_id identifier of the software interrupt
- * @param[in] handler interrupt handler for the software interrupt
+ * @brief Register one local interrupt callback. Each call creates a separate registration.
+ * @param intr_id Interrupt to listen for.
+ * @param handler Function to call in interrupt context.
+ * @param arg Callback context. Keep it valid until the registration ends.
+ * @param[out] out_handle Receives the handle on success or NULL on failure. Pass NULL for a permanent
+ *     listener.
+ * @retval ESP_OK Registered.
+ * @retval ESP_ERR_INVALID_ARG Invalid ID or NULL handler.
+ * @retval ESP_ERR_NO_MEM Listener table full.
  */
-void esp_amp_sw_intr_delete_handler(esp_amp_sw_intr_id_t intr_id, esp_amp_sw_intr_handler_t handler);
+esp_err_t esp_amp_sw_intr_add_handler(esp_amp_sw_intr_id_t intr_id, esp_amp_sw_intr_handler_t handler, void *arg,
+                                      esp_amp_sw_intr_handle_t *out_handle);
 
 /**
- * Trigger an software interrupt on peer core
+ * @brief Remove one registration outside interrupt context on the registering core.
  *
- * @param[in] intr_id identifier of the software interrupt
+ * Passing NULL is a no-op. On return the handle expires and no callback from this registration is running or
+ * can start.
  */
+void esp_amp_sw_intr_delete_handler(esp_amp_sw_intr_handle_t handle);
+
+/** @brief Signal the given software interrupt on the peer core. */
 void esp_amp_sw_intr_trigger(esp_amp_sw_intr_id_t intr_id);
 
-/**
- * Dump the software interrupt handler table (for debug use)
- */
+/** @brief Print the local interrupt registrations. */
 void esp_amp_sw_intr_handler_dump(void);
 
-
 /**
- * Init software interrupt manager
- *
- * @retval 0 if successful
- * @retval -1 failed to init softare interrupt manager
+ * @brief Install and enable software interrupts on this core.
+ * @return Zero on success, or an installation error.
  */
 int esp_amp_sw_intr_init(void);
 

@@ -335,22 +335,29 @@ int esp_amp_queue_sub_init(esp_amp_queue_t *queue, esp_amp_queue_cb_t cb_func, v
 }
 #endif /* IS_MAIN_CORE */
 
-int esp_amp_queue_intr_enable(esp_amp_queue_t *queue, esp_amp_sw_intr_id_t sw_intr_id)
+esp_err_t esp_amp_queue_intr_enable(esp_amp_queue_t *queue, esp_amp_sw_intr_id_t sw_intr_id, esp_amp_sw_intr_handle_t *out_handle)
 {
     /* NOTE: pm lock for `esp_amp_rpmsg_intr_enable` */
     ESP_AMP_PM_SKIP_LIGHT_SLEEP_ENTER();
 
     esp_err_t ret = ESP_OK;
 
+    if (out_handle) {
+        *out_handle = NULL;
+    }
+    if (!queue) {
+        ret = ESP_ERR_INVALID_ARG;
+        goto exit;
+    }
     if (queue->master) {
         /* should only be called on `remote-core` */
         ret = ESP_ERR_NOT_SUPPORTED;
         goto exit;
     }
 
-    if (esp_amp_sw_intr_add_handler(sw_intr_id, queue->callback_fc, queue->priv_data) != 0) {
+    ret = esp_amp_sw_intr_add_handler(sw_intr_id, queue->callback_fc, queue->priv_data, out_handle);
+    if (ret == ESP_ERR_NO_MEM) {
         ret = ESP_ERR_NOT_FINISHED;
-        goto exit;
     }
 
 exit:
