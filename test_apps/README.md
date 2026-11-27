@@ -2,9 +2,6 @@
 
 ## Basic tests
 
-| Supported Targets | ESP32-C5 | ESP32-C6 | ESP32-P4 |
-| ----------------- | -------- | -------- | -------- |
-
 ```
 cd esp_amp_basic_tests
 idf.py set-target <target>
@@ -13,14 +10,17 @@ pytest --target <target>
 
 ## Light sleep tests
 
-| Supported Targets | ESP32-C5 | ESP32-C6 |
-| ----------------- | -------- | -------- |
+These tests require an LP subcore.
 
 ```
 cd esp_amp_light_sleep_tests
 idf.py set-target <target>
 pytest --target <target>
 ```
+
+## Subcore reload tests
+
+[Build and run the subcore reload tests](esp_amp_reload_tests/README.md).
 
 ## Upgrading test dependencies
 
