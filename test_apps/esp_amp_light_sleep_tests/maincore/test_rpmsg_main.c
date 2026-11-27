@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -117,6 +118,155 @@ TEST_CASE("RPMsg retries both IDs after RTC descriptors do not fit", "[esp_amp]"
     TEST_ASSERT_EQUAL_PTR(pair.tx.desc, esp_amp_sys_info_get(main_to_sub, NULL, SYS_INFO_CAP_RTC));
     TEST_ASSERT_NOT_NULL(esp_amp_sys_info_get(main_to_sub, NULL, SYS_INFO_CAP_HP));
     TEST_ASSERT_NOT_NULL(esp_amp_sys_info_get(sub_to_main, NULL, SYS_INFO_CAP_HP));
+}
+
+TEST_CASE("RPMsg delivers a pre-queued packet on RX bind via local SWI under auto light sleep", "[esp_amp]")
+{
+    esp_amp_rpmsg_dev_t dev = {0};
+    esp_amp_rpmsg_ept_t ept0 = {0};
+
+    enter_light_sleep_cnt = 0;
+    TEST_ESP_OK(esp_amp_init());
+    TEST_ASSERT_EQUAL_INT(0, esp_amp_rpmsg_main_init(&dev, 4, 32, false));
+
+    /* Match the heap layout of the other light-sleep cases without starting the subcore (no peer kick). */
+    size_t image_size = (uintptr_t)subcore_rpmsg_bin_end - (uintptr_t)subcore_rpmsg_bin_start;
+    TEST_ESP_OK(esp_amp_load_subcore_image_from_buffer(subcore_rpmsg_bin_start, image_size));
+
+    esp_pm_sleep_cbs_register_config_t pm_callbacks = {
+        .enter_cb = enter_light_sleep_cb,
+        .exit_cb = exit_light_sleep_cb,
+        .enter_cb_prior = 5,
+        .exit_cb_prior = 5,
+    };
+    ESP_ERROR_CHECK(esp_pm_light_sleep_register_cbs(&pm_callbacks));
+    esp_pm_config_t pm_config = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+#if CONFIG_IDF_TARGET_ESP32C5
+        .min_freq_mhz = 48,
+#else
+        .min_freq_mhz = CONFIG_XTAL_FREQ,
+#endif
+        .light_sleep_enable = true,
+    };
+    ESP_ERROR_CHECK(esp_pm_configure(&pm_config));
+
+    /* Enqueue one inbound packet directly without a peer interrupt before binding local RX. */
+    esp_amp_queue_conf_t *sub_to_main_conf = esp_amp_sys_info_get(SYS_INFO_RESERVED_ID_RPMSG_SUB_TO_MAIN, NULL, SYS_INFO_CAP_HP);
+    TEST_ASSERT_NOT_NULL(sub_to_main_conf);
+    esp_amp_queue_t peer_tx = {0};
+    TEST_ESP_OK(esp_amp_queue_create(&peer_tx, sub_to_main_conf, NULL, NULL, true));
+    void *buf = NULL;
+    const uint16_t pkt_size = sizeof(esp_amp_rpmsg_head_t) + sizeof(simple_msg_t);
+    TEST_ESP_OK(esp_amp_queue_alloc_try(&peer_tx, &buf, pkt_size));
+    esp_amp_rpmsg_t *rpmsg = buf;
+    rpmsg->msg_head = (esp_amp_rpmsg_head_t) {
+        .src_addr = 0, .dst_addr = 0, .data_len = sizeof(simple_msg_t),
+    };
+    simple_msg_t payload = {.magic = MAGIC_TAG, .from = FROM_SUB, .idx = 77};
+    memcpy(rpmsg->msg_data, &payload, sizeof(payload));
+    TEST_ESP_OK(esp_amp_queue_send_try(&peer_tx, buf, pkt_size));
+
+    QueueHandle_t q_rx = xQueueCreate(2, sizeof(void *));
+    TEST_ASSERT_NOT_NULL(q_rx);
+    rx_ctx_t rx_ctx = {.rpmsg_dev = &dev, .q_rx = q_rx, .done = NULL};
+    TEST_ASSERT_EQUAL_PTR(&ept0, esp_amp_rpmsg_create_endpoint(&dev, 0, ept_rx_isr, &rx_ctx, &ept0));
+
+    /* Engage auto light sleep before binding RX, then verify local SWI delivers the queued frame. */
+    vTaskDelay(pdMS_TO_TICKS(100));
+    int sleeps_before = enter_light_sleep_cnt;
+    TEST_ASSERT_GREATER_THAN(0, sleeps_before);
+
+    TEST_ESP_OK(esp_amp_rpmsg_intr_enable(&dev));
+
+    void *ptr = NULL;
+    TEST_ASSERT_EQUAL(pdTRUE, xQueueReceive(q_rx, &ptr, pdMS_TO_TICKS(1000)));
+    simple_msg_t *m = (simple_msg_t *)ptr;
+    TEST_ASSERT_EQUAL(MAGIC_TAG, m->magic);
+    TEST_ASSERT_EQUAL(FROM_SUB, m->from);
+    TEST_ASSERT_EQUAL(77, m->idx);
+    TEST_ESP_OK(esp_amp_rpmsg_release_rx_buffer(&dev, m));
+
+    /* Confirm PM skip-light-sleep refcount returned to zero so light sleep engages again. */
+    vTaskDelay(pdMS_TO_TICKS(100));
+    TEST_ASSERT_GREATER_THAN(sleeps_before, enter_light_sleep_cnt);
+
+    TEST_ASSERT_EQUAL_PTR(&ept0, esp_amp_rpmsg_delete_endpoint(&dev, 0));
+    TEST_ESP_OK(esp_amp_rpmsg_deinit(&dev));
+    vQueueDelete(q_rx);
+    ESP_ERROR_CHECK(esp_pm_light_sleep_unregister_cbs(&pm_callbacks));
+}
+
+TEST_CASE("LP subcore delivers a pre-queued RPMsg packet on RX bind via local SWI and releases PM hold", "[esp_amp]")
+{
+    const esp_amp_sys_info_id_t lp_bind_mode_id = 0x684;
+    esp_amp_rpmsg_dev_t dev = {0};
+    esp_amp_rpmsg_ept_t ept0 = {0};
+
+    enter_light_sleep_cnt = 0;
+    TEST_ESP_OK(esp_amp_init());
+    uint32_t *mode = esp_amp_sys_info_alloc(lp_bind_mode_id, sizeof(uint32_t), SYS_INFO_CAP_HP);
+    TEST_ASSERT_NOT_NULL(mode);
+    *mode = 1;
+
+    /* Disable TX notification so LP receives the pre-queued frame solely through RX bind + local SWI. */
+    TEST_ASSERT_EQUAL_INT(0, esp_amp_rpmsg_main_init(&dev, 4, 32, false));
+
+    QueueHandle_t q_rx = xQueueCreate(2, sizeof(void *));
+    TEST_ASSERT_NOT_NULL(q_rx);
+    rx_ctx_t rx_ctx = {.rpmsg_dev = &dev, .q_rx = q_rx, .done = NULL};
+    TEST_ASSERT_EQUAL_PTR(&ept0, esp_amp_rpmsg_create_endpoint(&dev, 0, ept_rx_isr, &rx_ctx, &ept0));
+    TEST_ESP_OK(esp_amp_rpmsg_intr_enable(&dev));
+
+    /* Pre-queue one request before starting the LP subcore. */
+    simple_msg_t req = {.magic = MAGIC_TAG, .from = FROM_MAIN, .idx = 99};
+    TEST_ESP_OK(esp_amp_rpmsg_send(&dev, &ept0, 0, &req, sizeof(req)));
+
+    size_t image_size = (uintptr_t)subcore_rpmsg_bin_end - (uintptr_t)subcore_rpmsg_bin_start;
+    TEST_ESP_OK(esp_amp_load_subcore_image_from_buffer(subcore_rpmsg_bin_start, image_size));
+    TEST_ESP_OK(esp_amp_start_subcore());
+
+    /* Wait for LP subcore init before enabling automatic light sleep. */
+    vTaskDelay(pdMS_TO_TICKS(200));
+
+    esp_pm_sleep_cbs_register_config_t pm_callbacks = {
+        .enter_cb = enter_light_sleep_cb,
+        .exit_cb = exit_light_sleep_cb,
+        .enter_cb_prior = 5,
+        .exit_cb_prior = 5,
+    };
+    ESP_ERROR_CHECK(esp_pm_light_sleep_register_cbs(&pm_callbacks));
+    esp_pm_config_t pm_config = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+#if CONFIG_IDF_TARGET_ESP32C5
+        .min_freq_mhz = 48,
+#else
+        .min_freq_mhz = CONFIG_XTAL_FREQ,
+#endif
+        .light_sleep_enable = true,
+    };
+    ESP_ERROR_CHECK(esp_pm_configure(&pm_config));
+
+    /* Wait while maincore enters light sleep; LP binds RX after its 800 ms delay and echoes via local SWI. */
+    void *ptr = NULL;
+    TEST_ASSERT_EQUAL(pdTRUE, xQueueReceive(q_rx, &ptr, pdMS_TO_TICKS(3000)));
+    simple_msg_t *reply = (simple_msg_t *)ptr;
+    TEST_ASSERT_EQUAL(MAGIC_TAG, reply->magic);
+    TEST_ASSERT_EQUAL(FROM_SUB, reply->from);
+    TEST_ASSERT_EQUAL(100, reply->idx);
+    TEST_ESP_OK(esp_amp_rpmsg_release_rx_buffer(&dev, reply));
+
+    /* Confirm maincore entered light sleep before the echo and can enter light sleep again after LP finishes. */
+    int sleeps_after_rx = enter_light_sleep_cnt;
+    TEST_ASSERT_GREATER_THAN(0, sleeps_after_rx);
+    vTaskDelay(pdMS_TO_TICKS(300));
+    TEST_ASSERT_GREATER_THAN(sleeps_after_rx, enter_light_sleep_cnt);
+
+    TEST_ASSERT_EQUAL_PTR(&ept0, esp_amp_rpmsg_delete_endpoint(&dev, 0));
+    TEST_ESP_OK(esp_amp_rpmsg_deinit(&dev));
+    vQueueDelete(q_rx);
+    ESP_ERROR_CHECK(esp_pm_light_sleep_unregister_cbs(&pm_callbacks));
+    vTaskDelay(pdMS_TO_TICKS(200));
 }
 
 TEST_CASE("rpmsg poll and recieve from subcore behaves correctly during maincore light sleep", "[esp_amp]")
