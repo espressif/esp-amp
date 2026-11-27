@@ -1,8 +1,13 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
+
+/**
+ * @file esp_amp.h
+ * @brief ESP-AMP initialization and public interfaces.
+ */
 
 #pragma once
 
@@ -25,10 +30,8 @@ extern "C" {
 #endif
 
 /**
- * Initialize esp amp
- *
- * @retval 0 Init esp amp successfully
- * @retval -1 Failed to init esp amp
+ * @brief Initialize ESP-AMP on the calling core before using its services.
+ * @return Zero on success, or -1 on failure.
  */
 int esp_amp_init(void);
 

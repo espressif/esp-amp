@@ -1,8 +1,13 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
+
+/**
+ * @file esp_amp_env.h
+ * @brief Execution context, critical sections and local RTOS queues.
+ */
 
 #pragma once
 
@@ -12,66 +17,46 @@
 extern "C" {
 #endif
 
-/**
- * @brief Enter critical section
- *
- * @note This function can be used to protect critical sections of code.
- * Nested critical section is allowed. The critical section will be
- * exited when the nesting count reaches 0.
- */
+/** @brief Enter a nestable local critical section. Pair each call with esp_amp_env_exit_critical(). */
 void esp_amp_env_enter_critical(void);
 
-/**
- * @brief Exit critical section
- *
- * @note This function can be used to exit critical sections of code.
- * Ensure each call to esp_amp_env_enter_critical() is matched by a
- * call to esp_amp_env_exit_critical().
- */
+/** @brief Leave one nesting level of the local critical section. */
 void esp_amp_env_exit_critical(void);
 
 /**
- * @brief Check if the current context is in interrupt service routine
- *
- * @retval 0 if the current context is not in interrupt service routine
- * @retval 1 if the current context is in interrupt service routine
+ * @brief Test whether the caller is in an interrupt handler.
+ * @return Nonzero in interrupt context, zero otherwise.
  */
 int esp_amp_env_in_isr(void);
 
 /**
- * @brief Create a queue
- *
- * @param queue queue handle
- * @param queue_len queue length
- * @param item_size item size
+ * @brief Create a local FreeRTOS queue of fixed-size items.
+ * @param[out] queue Receives the queue handle.
+ * @param queue_len Number of items.
+ * @param item_size Bytes per item.
+ * @return Zero on success, or -1 on allocation failure.
  */
 int esp_amp_env_queue_create(void **queue, uint32_t queue_len, uint32_t item_size);
 
 /**
- * @brief Send data to a queue
- *
- * @param queue queue handle
- * @param data data to send
- * @param timeout timeout in ms
- * @return int 0 if success
- * @return int -1 if failed
+ * @brief Copy one item into a local FreeRTOS queue.
+ * @param queue Queue handle.
+ * @param data Item to copy.
+ * @param timeout_ms Maximum wait in milliseconds. ISR calls never wait.
+ * @return Zero on success, or -1 if the item could not be queued.
  */
 int esp_amp_env_queue_send(void *queue, void *data, uint32_t timeout_ms);
 
 /**
- * @brief Receive data from a queue
- *
- * @param queue queue handle
- * @param data data to receive
- * @param timeout timeout in ms
- * @return int 0 if success
- * @return int -1 if failed
+ * @brief Copy one item out of a local FreeRTOS queue.
+ * @param queue Queue handle.
+ * @param[out] data Destination for one item.
+ * @param timeout_ms Maximum wait in milliseconds. ISR calls never wait.
+ * @return Zero on success, or -1 if no item was received.
  */
 int esp_amp_env_queue_recv(void *queue, void *data, uint32_t timeout_ms);
 
-/**
- * @brief Delete a queue
- */
+/** @brief Delete a local FreeRTOS queue. */
 void esp_amp_env_queue_delete(void *queue);
 
 #ifdef __cplusplus

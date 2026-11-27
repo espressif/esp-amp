@@ -1,8 +1,13 @@
 /*
-* SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 *
 * SPDX-License-Identifier: Apache-2.0
 */
+
+/**
+ * @file esp_amp_arch.h
+ * @brief Local RISC-V core primitives.
+ */
 
 #pragma once
 
@@ -13,6 +18,7 @@
 extern "C" {
 #endif
 
+/** @brief Read the local hardware thread ID. */
 static inline int esp_amp_arch_get_core_id(void)
 {
 #ifdef __riscv
@@ -20,6 +26,7 @@ static inline int esp_amp_arch_get_core_id(void)
 #endif
 }
 
+/** @brief Order memory accesses on this core. */
 static inline void esp_amp_arch_memory_barrier(void)
 {
 #ifdef __riscv
@@ -27,6 +34,7 @@ static inline void esp_amp_arch_memory_barrier(void)
 #endif
 }
 
+/** @brief Enable machine interrupts on this core. */
 static inline void esp_amp_arch_intr_enable(void)
 {
 #ifdef __riscv
@@ -34,6 +42,7 @@ static inline void esp_amp_arch_intr_enable(void)
 #endif
 }
 
+/** @brief Disable machine interrupts on this core. */
 static inline void esp_amp_arch_intr_disable(void)
 {
 #ifdef __riscv
@@ -41,6 +50,7 @@ static inline void esp_amp_arch_intr_disable(void)
 #endif
 }
 
+/** @brief Read the low 32 bits of the local CPU cycle counter. */
 static inline uint32_t esp_amp_arch_get_cpu_cycle(void)
 {
 #ifdef __riscv
@@ -54,20 +64,17 @@ static inline uint32_t esp_amp_arch_get_cpu_cycle(void)
 #endif
 }
 
-/**
- * @brief Get the CPU cycle in double word
- *
- * @note This function is only available on subcore
- */
 #if !IS_MAIN_CORE
+/** @brief Low and high words of the 64-bit RISC-V cycle counter. */
 typedef union {
     struct {
-        uint32_t rv_mcycle;
-        uint32_t rv_mcycleh;
+        uint32_t rv_mcycle; /**< Low 32 bits. */
+        uint32_t rv_mcycleh; /**< High 32 bits. */
     };
-    uint64_t rv_mcycle_comb;
+    uint64_t rv_mcycle_comb; /**< Full cycle count. */
 } esp_cpu_rv_mcycle_t;
 
+/** @brief Read the full 64-bit subcore cycle count. */
 static inline uint64_t esp_amp_arch_get_cpu_cycle_64(void)
 {
     esp_cpu_rv_mcycle_t cpu_cycle;

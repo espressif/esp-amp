@@ -67,7 +67,7 @@ PMA controls whether CPU1's ordinary SRAM accesses use the cache. Without this m
 
 CPU0 completes the bootstrap copy and executes a memory fence before releasing CPU1. CPU1 then waits while CPU0 finishes initialization. Before the application starts, CPU0 writes back the loaded image and CPU1 executes `fence.i` before jumping to its entry point.
 
-`esp_amp_load_sub` loads the application later. `esp_amp_start_subcore` publishes its entry and unstalls the prepared CPU1 without resetting it or running ROM startup again. Start rejects an asserted CPU1 reset or disabled CPU1 clock.
+`esp_amp_load_subcore_image_from_buffer` loads the application later. `esp_amp_start_subcore` publishes its entry and unstalls the prepared CPU1 without resetting it or running ROM startup again. With reload disabled, start requires this prepared state. With reload enabled, a managed stop holds CPU1 in reset. The next start publishes the marked bootstrap address before releasing reset, waits for a fresh acknowledgement and parks CPU1 again before handing off the new application entry. The runtime deadline uses the monotonic ESP timer so changes to the CPU clock do not change the 50 ms timeout. On timeout, CPU0 holds CPU1 in reset with its clock off and retains the loaded entry for a retry.
 
 **External CPU1 reset/clock-control changes are unsupported. These checks cannot detect a reset pulse that has already been deasserted. An uncoordinated CPU1 reset makes maincore/shared ROM state untrusted; restart the whole CPU system rather than attempting a CPU1-only reload.**
 

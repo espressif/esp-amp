@@ -3,7 +3,7 @@ set(srcs
 )
 
 if(CONFIG_LIBC_PICOLIBC)
-    # The non-OS libc component is header-only. Keep errno in the child's TLS
+    # The non-OS libc component is header-only. Keep errno in the subcore's TLS
     # and provide the accessor selected by IDF's Picolibc toolchain flags.
     list(APPEND srcs "${IDF_PATH}/components/esp_libc/src/picolibc/errno.c")
 endif()

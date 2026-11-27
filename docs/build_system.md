@@ -21,14 +21,14 @@ dependencies:
     path: components/esp_amp
 ```
 
-The example's `maincore/CMakeLists.txt` registers the maincore component and requests the child build. Its EMBED branch uses:
+The example's `maincore/CMakeLists.txt` registers the maincore component and requests the subcore build. Its EMBED branch uses:
 
 ```cmake
 idf_component_register(SRCS "main/app_main.c" INCLUDE_DIRS "../common" REQUIRES esp_amp)
 esp_amp_add_subcore_project(${SUBCORE_APP_NAME} ${SUBCORE_PROJECT_DIR} EMBED)
 ```
 
-The example's [subcore/CMakeLists.txt](../examples/build_system/unified_build/subcore/CMakeLists.txt) includes ESP-AMP's child build entry. To build both firmwares, run `idf.py build` from `examples/build_system/unified_build/`. The Component Manager resolves the manifest dependency; `esp_amp_add_subcore_project()` supplies `ESP_AMP_COMPONENT_DIR` to the child; in EMBED mode it attaches the child binary to the maincore component. No ESP-AMP path variable is needed in the maincore project. Pin a Git dependency with `version`. For child Kconfig processing and the `SUBCORE_BUILD` guard, see [Configure Subcore Component](#configure-subcore-component).
+The example's [subcore/CMakeLists.txt](../examples/build_system/unified_build/subcore/CMakeLists.txt) includes ESP-AMP's subcore build entry. To build both firmwares, run `idf.py build` from `examples/build_system/unified_build/`. The Component Manager resolves the manifest dependency; `esp_amp_add_subcore_project()` supplies `ESP_AMP_COMPONENT_DIR` to the subcore; in EMBED mode it attaches the subcore binary to the maincore component. No ESP-AMP path variable is needed in the maincore project. Pin a Git dependency with `version`. For subcore Kconfig processing and the `SUBCORE_BUILD` guard, see [Configure Subcore Component](#configure-subcore-component).
 
 ### Standalone subcore
 
@@ -64,9 +64,9 @@ Before you build the subcore firmware, make sure you have gone through the follo
 3. Refer to documents [memory_layout](./memory_layout.md) and [shared_memory](./shared_memory.md) to configure memory space for maincore and subcore correctly.
 4. If you choose ESP32P4 with HP core as subcore, `CONFIG_FREERTOS_UNICORE` must be selected via sdkconfig. This is done automatically if `CONFIG_ESP_AMP_SUBCORE_TYPE_HP` is chosen.
 
-Subcore libc/compiler-runtime code and state reside in the child's configured memory regions. The child uses local syscall stubs and private libc state, without installing or borrowing a ROM syscall table. With heap support enabled, the selected libc allocator obtains memory through AMP's private `_sbrk`/`sbrk`, bounded by `_end` and `__heap_end` and configured by `CONFIG_ESP_AMP_SUBCORE_HEAP_SIZE`. It does not use ESP-IDF's maincore `heap_caps`/multi-heap allocator. See [runtime interfaces](system.md#bare-metal-runtime-interfaces) for heap requirements.
+Subcore libc/compiler-runtime code and state reside in the subcore's configured memory regions. The subcore uses local syscall stubs and private libc state, without installing or borrowing a ROM syscall table. With heap support enabled, the selected libc allocator obtains memory through AMP's private `_sbrk`/`sbrk`, bounded by `_end` and `__heap_end` and configured by `CONFIG_ESP_AMP_SUBCORE_HEAP_SIZE`. It does not use ESP-IDF's maincore `heap_caps`/multi-heap allocator. See [runtime interfaces](system.md#bare-metal-runtime-interfaces) for heap requirements.
 
-P4 separately reserves 8 KiB of SRAM for CPU1's ROM/early-startup stack, including the first `memset` call before `_start` switches to the child's `__stack_top`. This region is excluded from the maincore heap and remains reserved after startup; it is neither a syscall table nor the child's application heap or stack. Check the ELF/map together with configured heap and stack sizes for the child application's footprint.
+P4 separately reserves 8 KiB of SRAM for CPU1's ROM/early-startup stack, including the first `memset` call before `_start` switches to the subcore's `__stack_top`. This region is excluded from the maincore heap and remains reserved after startup; it is neither a syscall table nor the subcore's application heap or stack. Check the ELF/map together with configured heap and stack sizes for the subcore application's footprint.
 
 ### Unified Build
 
@@ -147,7 +147,7 @@ esp_amp_add_subcore_project(app_name project_dir [EMBED] [PARTITION] [TYPE type]
 * `PARTITION` is an optional parameter. If this parameter is specified, the subcore firmware will be downloaded into the partition specified by this parameter.
 * `TYPE` and `SUBTYPE` are single value parameters. If `PARTITION` is specified, the subcore firmware will be downloaded into the partition specified by the partition table entry with type `TYPE` and subtype `SUBTYPE`.
 
-Any owning IDF component can call this function. The arguments may use the shared `SUBCORE_APP_NAME` and `SUBCORE_PROJECT_DIR` values or be supplied directly. The function passes the application name to the child as `SUBCORE_APP_NAME` for `project(${SUBCORE_APP_NAME})`; the project directory becomes the external build's `SOURCE_DIR`. The application's `subcore_config.cmake` shares configuration values; the framework's `cmake/subcore_project.cmake` is the child build entry.
+Any owning IDF component can call this function. The arguments may use the shared `SUBCORE_APP_NAME` and `SUBCORE_PROJECT_DIR` values or be supplied directly. The function passes the application name to the subcore as `SUBCORE_APP_NAME` for `project(${SUBCORE_APP_NAME})`; the project directory becomes the external build's `SOURCE_DIR`. The application's `subcore_config.cmake` shares configuration values; the framework's `cmake/subcore_project.cmake` is the subcore build entry.
 
 ### Migrating from `ESP_AMP_PATH`
 
@@ -221,7 +221,7 @@ For subcore firmware placed in flash partition, the following demo code can be u
 
 ``` c
 const esp_partition_t *sub_partition = esp_partition_find_first(PARTITION_TYPE, PARTITION_SUBTYPE, NULL);
-ESP_ERROR_CHECK(esp_amp_load_sub_from_partition(sub_partition));
+ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_partition(sub_partition));
 ```
 
 Note that `PARTITION_TYPE` and `PARTITION_SUBTYPE` are the type and subtype of the flash partition. Users are free to choose other types and subtypes. Just make sure the type and subtype are the same as the ones defined in `partitions.csv`.
@@ -233,7 +233,8 @@ For subcore firmware embedded into `.rodata` section of maincore firmware, the f
 ``` c
 extern const uint8_t subcore_xxx_bin_start[] asm("_binary_${SUBCORE_APP_NAME}_bin_start");
 extern const uint8_t subcore_xxx_bin_end[]   asm("_binary_${SUBCORE_APP_NAME}_bin_end");
-ESP_ERROR_CHECK(esp_amp_load_sub(subcore_xxx_bin_start));
+size_t image_size = (uintptr_t)subcore_xxx_bin_end - (uintptr_t)subcore_xxx_bin_start;
+ESP_ERROR_CHECK(esp_amp_load_subcore_image_from_buffer(subcore_xxx_bin_start, image_size));
 ```
 
 If you encounter issues such as `_binary_${SUBCORE_APP_NAME}_bin_start not found`, you can follow the checklists below to identify the causes.
